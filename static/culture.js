@@ -14,6 +14,7 @@ function route(){
   currentTab=tab;
   selectIn($('tabs'),'button',btn);
   document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!=='tab-'+tab);
+  if(tab==='qa')updateQaStatus();
   if(tab==='graph' && nodes.has(id)) filterGraph('',id);
   if(tab==='roles') showRole(roles.get(id)||currentRole||graph.roles[0]);
   if(tab==='human'){
@@ -191,29 +192,140 @@ $('craftBtn').onclick=async()=>{
   }catch{if(id===craftVersion)$('craftNote').textContent='生成失败，请确认角色照片可用。'}
   finally{if(id===craftVersion)$('craftBtn').disabled=false}
 };
-let question;
-async function ask(){
-  const text=$('qaInput').value.trim();
-  question?.abort();
-  $('related').replaceChildren();
-  if(!text){$('qaAnswer').textContent='请先输入一个问题。';$('qaInput').focus();$('qaBtn').disabled=false;return}
-  const req=question=new AbortController();
-  $('qaBtn').disabled=true;
-  $('qaAnswer').textContent='正在查询…';
+const qaLog=$('qaAnswer'), qaInput=$('qaInput'), qaMode=$('qaMode');
+const qaModel='DeepSeek V4.1 Flash', pageSize=6;
+let question, qaPage=0, qaHistory=[], statusRequest;
+async function updateQaStatus(){
+  statusRequest?.abort();
+  const status=$('qaStatus');
+  if(qaMode.value==='local'){
+    status.textContent='仅查阅本地资料，问题与对话记录留在本机。';
+    return;
+  }
+  const req=statusRequest=new AbortController();
+  status.textContent='正在检查问答服务…';
   try{
-    const data=await post('/api/culture/ask',{question:text},req.signal);
-    if(req!==question)return;
-    $('qaAnswer').textContent=data.answer;
-    $('related').innerHTML=data.related.map(n=>`<button data-link="${n.id}">${n.name}${icon('next')}</button>`).join('');
-    flash($('qaAnswer'));
-  }catch(e){if(!req.signal.aborted)$('qaAnswer').textContent=e.message}
-  finally{if(req===question)$('qaBtn').disabled=false}
+    const info=await api('/api/culture/qa/status',{signal:req.signal});
+    if(req.signal.aborted)return;
+    if(info.state==='unconfigured'){
+      status.textContent=info.notice||'当前使用本地资料。如需联网，请运行配置DeepSeek.cmd。';
+    }else{
+      status.textContent=(info.notice||qaModel)+' · 自动模式会将问题、相关资料和最多四轮在线对话发送给 DeepSeek。';
+    }
+  }catch{
+    if(!req.signal.aborted)status.textContent='服务状态未知。选择「仅本地」可关闭在线问答。';
+  }
 }
-$('qaBtn').onclick=ask;
-$('qaInput').onkeydown=e=>{if(e.key==='Enter'&&e.ctrlKey)ask()};
-$('qaExamples').onclick=e=>{
-  const el=e.target.closest('button');
-  if(el){$('qaInput').value=el.textContent;ask();if(innerWidth<=850)$('qaInput').scrollIntoView({block:'center'})}
+function renderQuestions(){
+  const list=graph.qa_examples, pages=Math.ceil(list.length/pageSize);
+  $('qaCount').textContent='共 '+list.length+' 题';
+  $('qaPage').textContent=(qaPage+1)+' / '+pages;
+  $('qaPrev').disabled=qaPage===0;
+  $('qaNext').disabled=qaPage+1>=pages;
+  $('qaExamples').replaceChildren(...list.slice(qaPage*pageSize,(qaPage+1)*pageSize).map(text=>{
+    const button=document.createElement('button');
+    button.textContent=text;
+    button.insertAdjacentHTML('beforeend',icon('next'));
+    button.disabled=!!question;
+    return button;
+  }));
+}
+$('qaPrev').onclick=()=>{qaPage--;renderQuestions()};
+$('qaNext').onclick=()=>{qaPage++;renderQuestions()};
+function setQaBusy(req){
+  question=req;
+  $('qaBtn').disabled=!!req;
+  qaMode.disabled=!!req;
+  qaLog.setAttribute('aria-busy',String(!!req));
+  document.querySelectorAll('#qaExamples button,#qaWelcome button').forEach(btn=>btn.disabled=!!req);
+}
+function clearQa(){
+  question?.abort();
+  setQaBusy(null);
+  qaHistory=[];
+  $('related').replaceChildren();
+  qaLog.replaceChildren($('related'));
+  qaLog.hidden=true;
+  $('qaWelcome').hidden=false;
+  $('qaClear').disabled=true;
+}
+$('qaClear').onclick=()=>{clearQa();qaInput.focus()};
+qaMode.onchange=()=>{clearQa();updateQaStatus()};
+
+function appendText(parent,tag,text){
+  const el=document.createElement(tag);
+  el.textContent=text;
+  parent.append(el);
+  return el;
+}
+function showAnswer(turn,data){
+  appendText(turn,'small',data.mode==='deepseek'?qaModel:'本地资料');
+  appendText(turn,'p',data.answer);
+  if(data.notice)appendText(turn,'small',data.notice);
+  for(const source of data.sources||[]){
+    let url;
+    try{url=new URL(source.url)}catch{continue}
+    if(url.protocol!=='https:')continue;
+    const a=appendText(turn,'a',source.publisher+' · '+source.title);
+    a.href=url.href;
+    a.target='_blank';
+    a.rel='noopener noreferrer';
+  }
+  for(const node of data.related||[]){
+    if(nodes.has(node.id))appendText($('related'),'button',node.name).dataset.link=node.id;
+  }
+}
+async function ask(text){
+  text=text.trim();
+  if(question||!text)return;
+  const req=new AbortController(), offline=qaMode.value==='local';
+  setQaBusy(req);
+  $('qaClear').disabled=false;
+  $('qaWelcome').hidden=true;
+  qaLog.hidden=false;
+  $('related').replaceChildren();
+  const turn=document.createElement('article');
+  qaLog.insertBefore(turn,$('related'));
+  appendText(turn,'h3',text);
+  const waiting=appendText(turn,'small','正在查询…');
+  qaLog.scrollTop=qaLog.scrollHeight;
+  try{
+    const data=await post('/api/culture/ask',{question:text,offline,history:qaHistory},req.signal);
+    if(req!==question)return;
+    waiting.remove();
+    showAnswer(turn,data);
+    // 自动模式下只保留在线轮次，避免恢复联网时转发本地回答。
+    if(offline||data.mode==='deepseek'){
+      qaHistory.push({question:text,answer:Array.from(data.answer).slice(0,1500).join('')});
+      qaHistory=qaHistory.slice(-4);
+    }else qaHistory=[];
+  }catch(e){
+    if(!req.signal.aborted)waiting.textContent='查询失败，请重试。'+e.message;
+  }finally{
+    if(req===question){
+      setQaBusy(null);
+      qaLog.scrollTop=turn.offsetTop;
+    }
+  }
+}
+$('qaForm').onsubmit=e=>{
+  e.preventDefault();
+  if(question||!qaInput.value.trim())return;
+  ask(qaInput.value);
+  qaInput.value='';
+  qaInput.focus();
+};
+qaInput.onkeydown=e=>{
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+    e.preventDefault();
+    $('qaForm').requestSubmit();
+  }
+};
+$('qaWelcome').onclick=$('qaExamples').onclick=e=>{
+  const button=e.target.closest('button');
+  if(!button||question)return;
+  ask(button.textContent);
+  if(innerWidth<=850)qaLog.scrollIntoView({block:'center'});
 };
 
 let arStream, arVersion=0, scanVersion=0, opening=false;
@@ -368,7 +480,7 @@ api('/api/culture/graph').then(data=>{
   $('cats').innerHTML=[{id:'',name:'全部'},...graph.categories].map(c=>`<button data-cat="${c.id}">${c.name}</button>`).join('');
   $('rolePick').innerHTML=graph.roles.map(r=>`<button data-role="${r.id}">${r.name}</button>`).join('');
   $('arCards').innerHTML=graph.cards.map(c=>`<button data-card="${c.id}"><img loading="lazy" src="${c.url}" alt="">${c.name}</button>`).join('');
-  $('qaExamples').innerHTML=graph.qa_examples.map(q=>`<button>${q}${icon('next')}</button>`).join('');
+  renderQuestions();
   options($('humanNode'),graph.nodes);options($('craftRole'),graph.roles);
   filterGraph('');route();
 }).catch(e=>{$('meta').textContent='服务不可用';$('loadState').hidden=false;$('loadState').textContent=e.message});

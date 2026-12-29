@@ -58,14 +58,42 @@ figcaption{background:#191818;color:#f5d392;width:100%;text-align:center;padding
 #humanText,#craftNote{margin:16px 0 24px}
 #humanMode{min-height:42px}
 #humanMode.playing{color:var(--ok)}
-textarea{width:100%;min-height:110px;resize:vertical;margin-bottom:12px}
-#qaAnswer:not(:empty){padding:18px 0;border-top:1px solid var(--line);margin-top:24px}
-.questions{padding-bottom:16px}
-.questions img{width:100%;height:160px;object-fit:cover;object-position:50% 30%}
-.questions h3{padding:18px 24px 8px}
-#qaExamples{max-height:360px;overflow:auto}
-#qaExamples button{justify-content:space-between;text-align:left;padding:12px 24px;border:none;border-radius:0;width:100%}
+#tab-qa>.panel{--pad:clamp(14px,1.6vw,26px);display:grid;overflow:hidden;height:clamp(415px,calc(100dvh - 282px),770px);grid-template-rows:clamp(58px,11vh,136px) 62px minmax(0,1fr) 70px}
+.qa-banner{width:100%;height:100%;object-fit:cover;object-position:50% 32%}
+#tab-qa .titleline,.qa-bottom{padding-inline:var(--pad)}
+#tab-qa .titleline h2{margin-right:auto;font-size:22px}
+#qaMode,#qaClear{font-size:13px;min-height:36px;padding-block:5px}
+#qaClear{padding-inline:2px}
+.qa-chat{display:flex;flex-direction:column;min-width:0}
+#qaStatus{font-size:13px;line-height:1.5;color:var(--dim);margin:0 var(--pad) 6px}
+#qaWelcome{margin:auto;text-align:center;overflow:auto;padding:8px var(--pad)}
+#qaWelcome img{margin:0 auto 10px}
+#qaWelcome p{font-size:14px;color:var(--dim);margin:4px 0 16px}
+#qaWelcome .row,#related{justify-content:center;gap:6px;display:flex;flex-wrap:wrap}
+#qaWelcome button,#related button{font-size:13px;border-radius:20px;min-height:36px;padding:6px 11px}
+#qaAnswer{position:relative;overflow:auto;overscroll-behavior:contain;padding:0 var(--pad) 12px;overflow-wrap:anywhere}
+#qaAnswer h3{background:var(--blush);color:var(--deep);font-size:15px;border-radius:12px 12px 2px 12px;padding:8px 14px;width:fit-content;margin:12px 0 10px auto}
+#qaAnswer small,#qaAnswer a{display:block;margin:6px 0;line-height:1.6}
+#qaAnswer a{font-size:13px;color:var(--bronze);text-decoration:underline;text-underline-offset:3px}
+#qaAnswer p{white-space:pre-wrap}
+#related{justify-content:start;margin-top:12px}
+.qa-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line)}
+#qaInput{flex:1;resize:none;padding:9px 12px;line-height:24px}
+#qaExamples{display:grid;grid-template-rows:repeat(6,minmax(38px,1fr));overflow:auto}
+#qaExamples button{justify-content:space-between;text-align:left;padding:5px var(--pad);min-height:38px;border:none;border-radius:0;border-top:1px solid var(--soft);width:100%}
 #qaExamples .icon{color:var(--bronze);width:16px}
+#qaPrev .icon{transform:rotate(180deg)}
+#qaPage{font-size:14px;color:var(--dim)}
+@media(max-height:800px) and (min-width:851px){
+ #qaWelcome img,#qaWelcome p{display:none}
+ #qaWelcome h3{margin-bottom:10px}
+}
+@media(max-width:850px){
+ #tab-qa>.panel{height:clamp(490px,75dvh,660px);grid-template-rows:80px auto minmax(0,1fr) 70px}
+ #tab-qa .titleline{padding-block:12px;gap:6px}
+ #tab-qa .titleline h2{font-size:20px}
+ #qaPrev,#qaNext{padding-inline:8px;gap:3px}
+}
 .work{background-color:#ede6d8;background-size:80%;background-blend-mode:soft-light;padding:28px;min-height:460px}
 #craftMark{width:38%;opacity:.7}
 #craftCanvas{max-height:540px;width:auto;box-shadow:0 8px 36px #3e210b2e}

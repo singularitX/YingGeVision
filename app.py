@@ -16,7 +16,8 @@ import numpy as np
 from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.serving import make_server
 
-from culture_engine import answer_question, culture_bundle, explain_script, scan_card, search_nodes
+import deepseek_qa
+from culture_engine import culture_bundle, explain_script, scan_card, search_nodes
 from culture_kb import NODE_BY_ID, action_culture
 from digital_human import CACHE as HUMAN_CACHE
 from digital_human import speak as human_speak
@@ -243,13 +244,35 @@ def culture_action(action_id):
     return jsonify({"ok": True, **action_culture(action_id, role_id)})
 
 
+@app.get("/api/culture/qa/status")
+def culture_qa_status():
+    return jsonify(deepseek_qa.status()), {"Cache-Control": "no-store"}
+
+
 @app.post("/api/culture/ask")
 def culture_ask():
-    data = request.get_json(force=True, silent=True) or {}
-    question = (data.get("question") or "").strip()
-    if not question:
-        return jsonify({"ok": False, "error": "请输入问题"}), 400
-    return jsonify(answer_question(question))
+    # 只接受本机同源 JSON，防止其他网页借本地服务发送付费请求。
+    origin = request.headers.get("Origin")
+    if (request.host.split(":")[0] not in {"127.0.0.1", "localhost"}
+            or origin and origin != request.host_url.rstrip("/")):
+        return jsonify(ok=False, error="请从本机教学网站提问。"), 403
+    if not request.is_json:
+        return jsonify(ok=False, error="请使用 JSON 发送问题。"), 415
+    if (request.content_length or 0) > 65536:
+        return jsonify(ok=False, error="对话过长，请清空后重试。"), 413
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error="请传入有效的对话。"), 400
+    question = data.get("question")
+    if not isinstance(question, str) or not 1 <= len(question.strip()) <= 500:
+        return jsonify(ok=False, error="请输入 1 至 500 字的问题。"), 400
+    offline, history = data.get("offline", False), data.get("history", [])
+    if (not isinstance(offline, bool) or not isinstance(history, list) or len(history) > 4
+            or any(not isinstance(turn, dict) or not isinstance(turn.get(k), str)
+                   or not 1 <= len(turn[k]) <= size
+                   for turn in history for k, size in (("question", 500), ("answer", 1500)))):
+        return jsonify(ok=False, error="对话记录无效，请清空后重试。"), 400
+    return jsonify(deepseek_qa.ask(question.strip(), history, offline)), {"Cache-Control": "no-store"}
 
 
 @app.get("/api/culture/explain")
@@ -298,6 +321,7 @@ def main():
     with socket.socket() as probe:
         if probe.connect_ex((host, port)) == 0:
             raise SystemExit(f"端口 {port} 已被占用。若已启动，请直接访问 {url} ；否则请关闭占用端口的程序后重试。")
+    deepseek_qa.startup_check()
     print("正在准备 YOLO 姿态模型...")
     engine = get_analyzer()
     print(f"模型 {Path(engine.model_name).name}  |  设备 {engine.device}")
