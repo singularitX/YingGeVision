@@ -31,7 +31,7 @@ py -3.12 -m venv .venv || goto broken
 "%VENV_PY%" check_runtime.py || goto broken
 "%VENV_PY%" -m pip --version || goto broken
 echo 正在检查项目依赖，首次安装需要联网，请耐心等待...
-"%VENV_PY%" -m pip install --retries 3 --timeout 45 -r requirements.txt
+"%VENV_PY%" check_runtime.py --install
 if errorlevel 1 (
   echo 依赖安装失败，请检查网络、磁盘空间和上方的包名。网络恢复后可再次双击此脚本。
   goto failed

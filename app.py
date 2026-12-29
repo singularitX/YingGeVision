@@ -10,6 +10,7 @@ import threading
 import time
 import uuid
 import webbrowser
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
 import cv2
@@ -342,12 +343,31 @@ def culture_scan():
     return jsonify(scan_card(frame))
 
 
+def is_our_site(host, port):
+    """直接对照当前项目的首页，避免打开占用同一端口的其他程序。"""
+    conn = HTTPConnection(host, port, timeout=3)
+    try:
+        expected = (ROOT / "index.html").read_bytes()
+        conn.request("GET", "/")
+        res = conn.getresponse()
+        return res.status == 200 and res.read(len(expected) + 1) == expected
+    except (OSError, HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
 def main():
     host, port = "127.0.0.1", 7865
     url = f"http://{host}:{port}"
     with socket.socket() as probe:
         if probe.connect_ex((host, port)) == 0:
-            raise SystemExit(f"端口 {port} 已被占用。若已启动，请直接访问 {url} ；否则请关闭占用端口的程序后重试。")
+            if is_our_site(host, port):
+                print(f"网站已启动，正在打开 {url}")
+                if not webbrowser.open(url):
+                    raise SystemExit(f"未能自动打开浏览器，请手动访问 {url}")
+                return
+            raise SystemExit(f"端口 {port} 已被占用，未能确认是本站。请检查占用端口的程序。")
     deepseek_qa.startup_check()
     print("正在准备 YOLO 姿态模型...")
     engine = get_analyzer()

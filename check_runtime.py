@@ -1,4 +1,5 @@
 """双击安装与启动时共用的本地检查。只用标准库探测环境。"""
+import importlib.metadata
 import importlib.util
 import shutil
 import subprocess
@@ -21,6 +22,18 @@ def runnable(path):
                               stderr=subprocess.DEVNULL, timeout=10).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def install_specs():
+    """CPU 与 GPU 包共用 onnxruntime 目录，安装时只选择其中一种。"""
+    lines = (ROOT / "requirements.txt").read_text(encoding="utf-8-sig").splitlines()
+    specs = [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
+    try:
+        importlib.metadata.version("onnxruntime-gpu")
+    except importlib.metadata.PackageNotFoundError:
+        return specs
+    return [s.replace("onnxruntime==", "onnxruntime-gpu==", 1)
+            if s.startswith("onnxruntime==") else s for s in specs]
 
 
 def install_ffmpeg():
@@ -62,6 +75,9 @@ def check_start():
 
 if __name__ == "__main__":
     interpreter()
+    if "--install" in sys.argv:
+        raise SystemExit(subprocess.call([sys.executable, "-m", "pip", "install", "--retries", "3",
+                                        "--timeout", "45", *install_specs()]))
     if "--ffmpeg" in sys.argv:
         install_ffmpeg()
     if "--start" in sys.argv:
