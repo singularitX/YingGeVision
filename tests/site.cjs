@@ -1,5 +1,5 @@
 // 在项目目录执行，需 Playwright。设置 YINGGE_FAKE_CAMERA=1 使用模拟镜头，upload 会保存一份示例。
-const {chromium}=require('playwright');
+const {chromium,webkit}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const base=process.env.YINGGE_URL||'http://127.0.0.1:7865';
@@ -9,7 +9,7 @@ fs.mkdirSync(shots,{recursive:true});
 async function main(){
   const channel=process.env.YINGGE_BROWSER||'msedge';
   const args=process.env.YINGGE_FAKE_CAMERA==='1'?['--use-fake-device-for-media-stream']:[];
-  const browser=await chromium.launch({channel,headless:true,args});
+  const browser=channel==='webkit'?await webkit.launch({headless:true}):await chromium.launch({channel,headless:true,args});
   console.log(channel,browser.version());
   const page=await browser.newPage({viewport:{width:1440,height:960},acceptDownloads:true});
   const $=sel=>page.locator(sel), click=sel=>$(sel).click(), wait=sel=>$(sel).first().waitFor();
@@ -283,16 +283,74 @@ async function main(){
     }
     console.log('roles & scans OK');
     await tab('human');await click('#speakBtn');await mediaReady('humanVideo');
+    await mediaReady('humanVoice');
+    await click('#speakBtn');
+    assert.ok(await $('#humanVoice').evaluate(v=>v.paused));
+    // WebKit reports its final hardware playback position asynchronously.
+    await page.waitForTimeout(200);
+    const paused=await $('#humanVoice').evaluate(v=>v.currentTime);
+    await page.waitForTimeout(300);
+    assert.equal(await $('#humanVoice').evaluate(v=>v.currentTime),paused);
+    assert.ok(await $('#humanVideo').evaluate(v=>v.paused));
+    await $('#humanSeek').evaluate(el=>{el.value=4.25;el.dispatchEvent(new Event('input'))});
+    await page.waitForFunction(()=>!document.getElementById('humanVideo').seeking);
+    assert.ok(Math.abs(await $('#humanVideo').evaluate(v=>v.currentTime)-4.25)<.11);
+    await click('#speakBtn');
+    await page.waitForFunction(t=>document.getElementById('humanVoice').currentTime>t+.1,4.25);
     console.log('human',await $('#humanVideo').evaluate(v=>[v.currentTime,v.duration,v.readyState]));
     await click('#stopSpeakBtn');assert.ok(await $('#humanVideo').isHidden());
     await page.selectOption('#humanLang','dialect');
     await page.waitForFunction(()=>document.getElementById('humanText').textContent.includes('今旦'));
-    await click('#speakBtn');await mediaReady('humanVideo');await click('#stopSpeakBtn');
+    const speech=page.waitForResponse(r=>r.url().endsWith('/api/culture/speak'));
+    await click('#speakBtn');await mediaReady('humanVideo');await mediaReady('humanVoice');
+    assert.match(await $('#humanVoice').evaluate(v=>v.src),/voice\/dialect\//);
+    await click('#speakBtn');
+    const {track}=await (await speech).json();
+    const activeVoice=await $('#humanVoice').evaluate(v=>new URL(v.currentSrc).searchParams.get('voice'));
+    assert.equal(activeVoice,track.voice,'播放器须使用与口型版本对应的音轨');
+    // Compare the displayed skin on both sides of real speech/silence boundaries.
+    // WebKit may map untagged video to a different transfer curve from WebP.
+    const levels=await page.evaluate(async codes=>{
+      const motion=await (await fetch('/static/human/motion.json')).json();
+      const ctx=document.getElementById('humanCanvas').getContext('2d');
+      const samples=[];
+      const video=document.getElementById('humanVideo'),seek=document.getElementById('humanSeek');
+      async function seekTo(frame){
+        seek.value=(frame+.5)/20;
+        seek.dispatchEvent(new Event('input'));
+        if(video.seeking)await new Promise(done=>video.addEventListener('seeked',done,{once:true}));
+        return motion[frame%motion.length];
+      }
+      // A missing overlay would also give stable brightness. Verify articulation.
+      const [mx,my]=await seekTo(codes.indexOf('6'));
+      const reference=document.createElement('canvas');
+      reference.width=720;reference.height=900;
+      const base=reference.getContext('2d');
+      base.drawImage(video,0,0);
+      const mouth=c=>c.getImageData(Math.round(mx)-24,Math.round(my)-8,48,28).data;
+      const still=mouth(base),wide=mouth(ctx);
+      if(wide.reduce((sum,v,i)=>sum+Math.abs(v-still[i]),0)/wide.length<8)throw Error('未绘制张嘴动作');
+      const transitions=[...codes.matchAll(/10|01/g)].slice(0,8);
+      for(const {index} of transitions){
+        const pair=[];
+        for(const frame of [index,index+1]){
+          const [x,y]=await seekTo(frame);
+          const pixels=ctx.getImageData(Math.round(x)-40,Math.round(y)-12,80,60).data;
+          let sum=0;
+          for(let i=0;i<pixels.length;i+=4)sum+=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];
+          pair.push(sum/(80*60));
+        }
+        samples.push(Math.abs(pair[0]-pair[1]));
+      }
+      return samples;
+    },track.visemes);
+    assert.ok(levels.length>1&&Math.max(...levels)<5,'闭嘴时下半脸亮度跳变 '+levels);
+    await click('#stopSpeakBtn');
     await page.selectOption('#humanLang','en');
     await page.waitForFunction(()=>document.getElementById('humanText').textContent.includes('digital interpreter'));
     await click('#speakBtn');await mediaReady('humanVideo');
     console.log('English',await $('#humanVideo').evaluate(v=>[v.currentTime,v.duration,v.readyState]));
-    await tab('qa');assert.equal(await $('#humanVideo').evaluate(v=>v.paused&&!v.hasAttribute('src')),true);
+    await tab('qa');assert.ok(await $('#humanVoice').evaluate(v=>v.paused&&!v.hasAttribute('src')));await page.selectOption('#qaMode','local');assert.equal(await $('#humanVideo').evaluate(v=>v.paused&&!v.hasAttribute('src')),true);
     await $('#qaExamples button').first().click();await wait('#related button');
     await $('#qaInput').fill('头槌是谁');await click('#qaBtn');await wait('#related button');
     console.log('QA',await $('#qaAnswer').innerText());

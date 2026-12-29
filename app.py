@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import socket
 import threading
@@ -284,10 +285,29 @@ def culture_explain():
 
 @app.post("/api/culture/speak")
 def culture_speak():
-    data = request.get_json(force=True, silent=True) or {}
-    node_id = data.get("node") or "yingge"
-    lang = data.get("lang") or "zh"
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error="请选择讲解主题。"), 400
+    node_id = data.get("node", "yingge")
+    lang = data.get("lang", "zh")
+    if not isinstance(node_id, str) or node_id not in NODE_BY_ID or lang not in ("zh", "dialect", "en"):
+        return jsonify(ok=False, error="讲解主题或语言不存在。"), 400
     packed = explain_script(node_id, lang)
+    # 讲解动画使用已对齐的本地语音。旧版头像接口仅供显式选择，不能代读方言。
+    if data.get("presenter") != "legacy" or lang == "dialect":
+        stem = ROOT / "static" / "human" / "voice" / lang / node_id
+        try:
+            track = json.loads(stem.with_suffix(".json").read_text(encoding="utf-8"))
+            if (track["text"] != packed["script"]["text"] or not track.get("visemes")
+                    or not stem.with_suffix(".mp3").is_file()
+                    or not (ROOT / "static/human/speech.webp").is_file()):
+                raise ValueError("asset mismatch")
+        except (OSError, ValueError, KeyError):
+            return jsonify(ok=False, error="此节语音或口型尚未更新，请先阅读讲解稿。"), 503
+        url = f"/static/human/voice/{lang}/{node_id}"
+        return jsonify(ok=True, mode="presenter", audio_url=url+".mp3", lips_url="/static/human/speech.webp",
+                       video_url="/static/human/gestures.mp4", track=track, script=packed["script"],
+                       node=packed["node"])
     try:
         result = human_speak(packed["script"]["text"], lang)
     except Exception as exc:

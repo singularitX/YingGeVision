@@ -1,0 +1,52 @@
+{
+  "module": "CSY-Teochew-TTS-Edge",
+  "release": "edge-0.1.0",
+  "version": "0.1.0",
+  "artifact_id": "tts-matcha-c2346789-e399-weightint8",
+  "license": "CC-BY-NC-4.0",
+  "metrics": {
+    "test30_char_cer": 0.2104,
+    "test30_psim": 0.8807,
+    "test30_pinyin_cer": 0.1195
+  },
+  "files": [
+    {
+      "path": "matcha_mel.onnx",
+      "bytes": 29090227,
+      "sha256": "35272c00ac11d7908e4737e71664dbd51faf12a7cda50ced6b24e2a39dcc74c5",
+      "url": "/models/tts/matcha_mel.onnx"
+    },
+    {
+      "path": "vocoder.onnx",
+      "bytes": 14114645,
+      "sha256": "0fc8404801b2c0c69da436d686f07b400806e331eade6ae90d22779f25d46e7f",
+      "url": "/models/tts/vocoder.onnx"
+    },
+    {
+      "path": "meta.json",
+      "bytes": 314,
+      "sha256": "0d99626b85f4363a3ec46e24fc599142caed1e8d975ae4c645ba729f3deb802e",
+      "url": "/models/tts/meta.json"
+    },
+    {
+      "path": "tts_g2p.json",
+      "bytes": 1110404,
+      "sha256": "5af86f485f2f7ab65e68ff7ae4b82e02a3ce6e53adf5e1408f621b1093e86b00",
+      "url": "/models/tts/tts_g2p.json"
+    },
+    {
+      "path": "tts_symbols.json",
+      "bytes": 1067,
+      "sha256": "c1141da98ea33f588762d87404d6e593f11f8db05b285ea6afdf7470672c6ace",
+      "url": "/models/tts/tts_symbols.json"
+    },
+    {
+      "path": "tts_accent.json",
+      "bytes": 304048,
+      "sha256": "07754a01103b6387c9581118551c5a2a6fcc4ead7a98e89db9e5d68e702480a8",
+      "url": "/models/tts/tts_accent.json"
+    }
+  ],
+  "total_model_bytes": 44620705,
+  "web_models_subdir": "tts"
+}

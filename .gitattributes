@@ -6,3 +6,8 @@
 *.pt binary
 *.onnx binary
 *.npy binary
+*.webp binary
+*.mp3 binary
+
+# Preserve the upstream files checked against the Teochew SHA-256 manifest.
+models/teochew/*.json text eol=lf

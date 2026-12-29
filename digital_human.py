@@ -61,12 +61,10 @@ _ensure_ffmpeg()
 
 VOICES = {
     "zh": "zh-CN-YunxiNeural",
-    "dialect": "zh-CN-YunxiNeural",
     "en": "en-US-GuyNeural",
 }
 SAPI_VOICES = {
     "zh": "Microsoft Huihui Desktop",
-    "dialect": "Microsoft Huihui Desktop",
     "en": "Microsoft Zira Desktop",
 }
 
@@ -110,6 +108,8 @@ def _sapi_tts(text, lang, path: Path):
 
 
 def synthesize_audio(text, lang="zh"):
+    if lang == "dialect":
+        raise ValueError("潮汕话请使用本地 CSY 讲解音轨。")
     audio_id = _key(text, lang)
     mp3 = CACHE / f"{audio_id}.mp3"
     wav = CACHE / f"{audio_id}.wav"

@@ -554,7 +554,7 @@ def graph_payload():
         "cards": AR_CARDS,
         "credits": [
             "脸谱与道具照片来自 Wikimedia Commons 开放许可图片，作者 Chong Fat、0754Hombee、Zoemonday、H2v5o68z 等。",
-            "数字人讲解使用写实讲解员形象，并生成口型同步讲解视频。",
+            "虚拟讲解员「阿槌」采用原创写实形象与合成语音。潮汕话语音由潮声译 CSY 合成。",
         ],
         "qa_examples": [item["q"] for item in QA_BANK],
     }

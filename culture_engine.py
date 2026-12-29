@@ -11,6 +11,8 @@ import numpy as np
 
 from culture_kb import AR_CARDS, NODE_BY_ID, NODES, QA_BANK, graph_payload
 from culture_materials import ARTICLES
+from presenter_en import SCRIPTS as EN_SCRIPTS
+from presenter_teo import TOPICS as TEO_TOPICS
 
 ROOT = Path(__file__).resolve().parent
 CARD_DIR = ROOT / "static" / "ar"
@@ -101,19 +103,21 @@ def answer_question(question: str, history=()):
 
 def explain_script(node_id: str, lang="zh"):
     node = NODE_BY_ID.get(node_id) or NODE_BY_ID["yingge"]
-    zh = f"我是英歌舞数字讲解员。今天介绍{node['name']}。{node['summary']}{node['detail']}"
-    en = (
-        f"I am a digital interpreter of Yingge Dance. Today we talk about {node['name']}. "
-        f"{node['summary']} Yingge is a national intangible cultural heritage of the Chaoshan region."
-    )
-    dialect = (
-        f"我是英歌舞数字讲解员。今旦来讲{node['name']}。"
-        f"{node['summary']}英歌舞是阮潮汕人过年过节爱看的英歌舞，槌声一响，成阵人就精神起来。"
-    )
+    zh = f"大家好，我是阿槌。今天介绍{node['name']}。{node['summary']}{node['detail']}"
+    if node["id"] == "prop_chui":
+        zh = (
+            "大家好，我是阿槌。跳英歌时，舞者手里的那对短棒，叫英歌槌。"
+            "先看舞者的右手，再看左手。左右手各握一根。"
+            "注意看，两根槌在胸前相击，再向两侧打开。"
+            "试着跟我数，一、二、三！再来一次，一、二、三！"
+            "看真人示范时，留意手腕怎么转，槌尖又是怎么走的。"
+        )
+    en = EN_SCRIPTS[node["id"]]
+    dialect = "大家好，我是阿槌。今旦来讲" + node["name"] + "。" + TEO_TOPICS[node["id"]]
     scripts = {
         "zh": {"label": "普通话", "voice": "zh-CN", "text": zh},
         "en": {"label": "English", "voice": "en-US", "text": en},
-        "dialect": {"label": "潮汕话文稿", "voice": "zh-CN", "text": dialect, "note": "当前设备若无潮汕话语音，将以普通话朗读方言讲解稿。"},
+        "dialect": {"label": "潮汕话", "voice": "nan-st", "text": dialect, "note": "汕头音试读 · 合成语音，方言用词及变调待校订。"},
     }
     return {"node": node, "script": scripts.get(lang, scripts["zh"]), "scripts": scripts}
 

@@ -49,13 +49,15 @@ def check_start():
                  "static/lesson.js", "static/lesson.css", "static/culture.js", "static/culture.css"):
         if not (ROOT / name).is_file():
             raise SystemExit("缺少网站文件 " + name + "，请从备份恢复。")
-    if not any(runnable(p) for p in (FFMPEG, ROOT.parent / "runtime/ffmpeg/ffmpeg.exe", "ffmpeg")):
-        print("未找到可用 FFmpeg，请运行 安装依赖.bat 恢复数字人口型。")
-    for name in ("models/wav2lip/wav2lip_gan.pth", "static/human/presenter.jpg"):
+    for name in ("static/human/achui.png", "static/human/gestures.mp4", "static/human/motion.json",
+                 "static/human/player.js", "static/human/speech.webp", "static/human/rest.webp",
+                 "presenter_en.py", "presenter_teo.py"):
         if not (ROOT / name).is_file():
-            print("缺少数字人文件", name, "，口型讲解不可用。")
-    if not all(importlib.util.find_spec(m) for m in ("lipsync", "librosa", "av", "face_alignment")):
-        print("缺少口型依赖，请运行 安装依赖.bat。")
+            raise SystemExit("缺少讲解文件 " + name + "，请从仓库恢复。")
+    for lang in ("zh", "dialect", "en"):
+        if not all((ROOT / "static/human/voice" / lang / ("yingge." + suffix)).is_file()
+                   for suffix in ("json", "mp3")):
+            print("缺少讲解素材，请恢复 static/human/voice/" + lang)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ lipsync==0.1.0
 face-alignment==1.5.0
 av==14.2.0
 soundfile==0.14.0
+soxr==1.2.0
 decorator==5.2.1
 scipy==1.17.1
 pillow==12.2.0

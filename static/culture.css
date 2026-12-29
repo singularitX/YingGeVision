@@ -129,3 +129,43 @@ figcaption{background:#191818;color:#f5d392;width:100%;text-align:center;padding
  #craftMark{width:100px}.work{min-height:240px}
  #credits:before,#credits:after{display:none}
 }
+
+/* 数字人展台 */
+#tab-human{grid-template-columns:minmax(300px,.92fr) minmax(0,1.2fr)}
+.presenter{position:relative;display:grid;place-items:center;background:#b49c85;align-self:stretch;min-height:0;overflow:hidden}
+#humanCanvas{width:100%;height:auto;display:block;aspect-ratio:4/5}
+.presenter figcaption{position:absolute;width:fit-content;bottom:16px;left:18px;border-radius:8px;background:#251b17bf;color:white;display:flex;align-items:center;gap:11px;padding:7px 13px;backdrop-filter:blur(8px)}
+.presenter figcaption b{font-size:20px;line-height:1.25;font-family:var(--brush)}
+.presenter figcaption span{font-size:12px;border-left:1px solid #ffffff62;padding-left:10px}
+.narration{padding:clamp(22px,3vw,50px);min-width:0;align-self:center}
+.narration .fields{margin:15px 0 20px}
+#humanName{font-size:clamp(23px,2.2vw,32px)}
+#humanText{font-size:17px;line-height:1.95;max-height:clamp(128px,25vh,310px);overflow:auto;scrollbar-width:thin;white-space:normal;overflow-wrap:anywhere}
+#humanText .current{background:var(--blush);color:var(--deep);border-radius:3px}
+.voice-controls{border-top:1px solid var(--line);padding-top:14px}
+.voice-time{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;margin-bottom:14px}
+#humanSeek{flex:1;accent-color:var(--red);width:100%;height:24px;min-width:44px}
+#humanSpeed{margin-left:auto}
+#humanMode{min-height:1.75em;line-height:1.65}
+@media(min-width:851px) and (max-width:1100px){
+ #tab-human{grid-template-columns:44% 56%}
+ .narration{padding:20px}
+ .narration .fields{margin:8px 0 12px}
+ #humanText{font-size:15px;max-height:140px}
+}
+@media(max-width:850px){
+ #tab-human{grid-template-columns:minmax(0,1fr)}
+ .presenter{background:#241e1d}
+ #humanCanvas{max-height:48dvh;max-width:100%;width:auto;object-fit:contain}
+ .narration{padding:14px 16px}
+ .narration .fields{gap:8px;margin:6px 0 10px}
+ .narration .fields label{min-width:0}
+ .narration select{padding-left:8px}
+ #humanText{margin:8px 0 14px;line-height:1.7;font-size:15px;max-height:104px}
+ .voice-controls{padding-top:7px}
+ .voice-controls .row{gap:7px}
+ .voice-controls button{padding-inline:9px}
+ .voice-time{margin-bottom:6px}
+ .presenter figcaption{bottom:8px;left:8px}
+ .presenter figcaption b{font-size:16px}
+}

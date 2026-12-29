@@ -1,0 +1,9 @@
+{
+  "n_spks": 2,
+  "single_speaker": false,
+  "sample_rate": 22050,
+  "steps": 32,
+  "temperature": 0.5,
+  "default_length_scale": 0.87,
+  "note": "c2346789 epoch399 ONNX weight-only int8 (warm start c23467, 3726 clips/4.985h); teacher vsyn_teo_c1; test30 int8: charCER 0.2104 / p-sim 0.8807 / pinyinCER 0.1195"
+}

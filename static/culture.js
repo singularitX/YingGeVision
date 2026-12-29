@@ -6,7 +6,7 @@ const photoFor=node=>roles.get(node.id)?.photo||'/static/photos/'+(photos[node.i
 const tags=node=>'<div class="tags">'+node.tags.map(t=>'<span>'+t+'</span>').join('')+'</div>';
 function route(){
   if(!graph)return;
-  const [name,id]=location.hash.slice(1).split('/');
+  const [name,id,language]=location.hash.slice(1).split('/');
   const btn=[...$('tabs').children].find(el=>el.dataset.tab===name)||$('tabs').firstElementChild;
   const tab=btn.dataset.tab;
   if(currentTab==='ar')stopScan();
@@ -19,6 +19,7 @@ function route(){
   if(tab==='roles') showRole(roles.get(id)||currentRole||graph.roles[0]);
   if(tab==='human'){
     if(nodes.has(id)) $('humanNode').value=id;
+    if(['zh','en','dialect'].includes(language))$('humanLang').value=language;
     previewScript();
   }
 }
@@ -391,87 +392,11 @@ $('arScanBtn').onclick=async()=>{
   }catch(e){if(id===scanVersion)$('arStatus').textContent=e.message}
   finally{if(id===scanVersion)$('arScanBtn').disabled=!arStream}
 };
-const presenter=new Image(),hv=$('humanVideo'),hc=$('humanCanvas'),mode=$('humanMode');
-let speech,preview,audio,context,raf;
-function drawPresenter(level=0){
-  if(!presenter.naturalWidth)return;
-  const c=hc.getContext('2d'),s=Math.max(hc.width/presenter.width,hc.height/presenter.height);
-  const w=presenter.width*s,h=presenter.height*s,x=(hc.width-w)/2,y=(hc.height-h)/2;
-  c.drawImage(presenter,x,y,w,h);
-  if(level>.04 && !reduced.matches){
-    const top=y+h*.62,open=10+level*28;
-    c.drawImage(hc,x+w*.38,top,w*.24,h*.08,x+w*.36,top-open*.15,w*.28,h*.08+open);
-  }
-}
-presenter.onload=()=>drawPresenter();
-presenter.src='/static/human/presenter.jpg';
-function stopHuman(message='讲解已停止。'){
-  speech?.abort();speech=null;
-  cancelAnimationFrame(raf);
-  if(audio){audio.onended=null;audio.pause();audio=null}
-  if(context){context.close();context=null}
-  hv.onended=hv.onplaying=hv.onpause=hv.onerror=null;
-  hv.pause();hv.removeAttribute('src');hv.load();hv.hidden=true;hc.hidden=false;
-  drawPresenter();
-  $('stopSpeakBtn').disabled=true;
-  $('speakBtn').disabled=false;$('speakBtn').classList.remove('busy');
-  mode.className='sub';mode.textContent=message;
-}
-async function previewScript(){
-  stopHuman('首次合成口型视频需要一些时间，可随时停止播放。');
-  preview?.abort();
-  const req=preview=new AbortController();
-  const node=$('humanNode').value,lang=$('humanLang').value;
-  $('humanName').textContent=nodes.get(node).name+' · 数字人讲解';
-  $('humanText').textContent='正在读取讲解稿…';
-  try{
-    const {script}=await api('/api/culture/explain?'+new URLSearchParams({node,lang}),{signal:req.signal});
-    if(!req.signal.aborted)$('humanText').textContent=script.text+(script.note?'\n'+script.note:'');
-  }catch(e){if(!req.signal.aborted)$('humanText').textContent=e.message}
-}
-$('humanNode').onchange=$('humanLang').onchange=previewScript;
-$('stopSpeakBtn').onclick=()=>stopHuman();
-$('speakBtn').onclick=async()=>{
-  stopHuman('正在生成数字人口型视频…');
-  const req=speech=new AbortController();
-  $('stopSpeakBtn').disabled=false;$('speakBtn').disabled=true;$('speakBtn').classList.add('busy');
-  try{
-    const data=await post('/api/culture/speak',{node:$('humanNode').value,lang:$('humanLang').value},req.signal);
-    if(req!==speech)return;
-    $('speakBtn').classList.remove('busy');
-    const end=()=>{if(req===speech)stopHuman('本次讲解已结束。')};
-    if(data.video_url){
-      hv.hidden=false;hc.hidden=true;
-      hv.onended=end;
-      hv.onplaying=()=>{mode.className='sub playing';mode.textContent=data.warning||(data.mode==='did'?'正在播放 D-ID 讲解。':'正在播放口型同步视频。')};
-      hv.onpause=()=>{if(!hv.ended)mode.textContent='已暂停，可继续播放。'};
-      hv.onerror=()=>stopHuman('视频加载失败，请重新开始讲解。');
-      hv.src=data.video_url;
-      await hv.play();
-    }else{
-      audio=new Audio(data.audio_url);audio.onended=end;
-      context=new AudioContext();
-      const analyser=context.createAnalyser();
-      context.createMediaElementSource(audio).connect(analyser);analyser.connect(context.destination);
-      analyser.fftSize=256;
-      const buf=new Uint8Array(analyser.frequencyBinCount);
-      function tick(){
-        if(speech!==req||reduced.matches)return;
-        analyser.getByteFrequencyData(buf);
-        drawPresenter(buf.reduce((a,b)=>a+b,0)/buf.length/255);
-        raf=requestAnimationFrame(tick);
-      }
-      await context.resume();if(req!==speech)return;
-      await audio.play();if(req!==speech)return;
-      mode.textContent=data.warning||'正在播放语音讲解。';tick();
-    }
-  }catch(e){
-    if(req!==speech)return;
-    if(e.name==='NotAllowedError'&&!hv.hidden){mode.textContent='请点击视频上的播放按钮。';return}
-    stopHuman('暂时无法讲解，'+e.message);
-  }
-};
-window.addEventListener('pagehide',()=>{stopScan();stopHuman();preview?.abort();question?.abort()});
+const narration=createNarration();
+function stopHuman(){narration.stop()}
+function previewScript(){narration.preview()}
+$('toGraph').onclick=()=>go('graph/'+$('humanNode').value);
+window.addEventListener('pagehide',()=>{stopScan();stopHuman();question?.abort()});
 api('/api/culture/graph').then(data=>{
   graph=data;connected();$('loadState').hidden=true;
   for(const n of graph.nodes)nodes.set(n.id,n);

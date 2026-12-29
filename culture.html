@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/site.css">
   <link rel="stylesheet" href="/static/culture.css">
   <script defer src="/static/common.js"></script>
+  <script defer src="/static/human/player.js?v=6"></script>
   <script defer src="/static/culture.js"></script>
 </head>
 <body>
@@ -68,25 +69,32 @@
     </div>
   </section>
   <section class="panel exhibit" id="tab-human" hidden>
-    <figure class="portrait">
-      <canvas id="humanCanvas" width="540" height="720" aria-label="英歌舞数字讲解员"></canvas>
-      <video id="humanVideo" playsinline controls hidden></video>
-      <figcaption id="humanName">英歌舞数字讲解员</figcaption>
+    <figure class="presenter">
+      <canvas id="humanCanvas" width="720" height="900" aria-label="虚拟讲解员阿槌"></canvas>
+      <video id="humanVideo" muted playsinline loop hidden></video>
+      <audio id="humanVoice" preload="auto"></audio>
+      <figcaption><b>阿槌</b><span>AI 虚拟讲解员</span></figcaption>
     </figure>
-    <div class="copy">
-      <div class="titleline"><h2>数字人讲解</h2></div>
+    <div class="narration">
+      <div class="titleline"><h2 id="humanName">数字人讲解</h2><button id="toGraph" class="link">查看图谱</button></div>
       <div class="fields">
         <label>讲解主题<select id="humanNode"></select></label>
-        <label>语言<select id="humanLang">
-          <option value="zh">普通话</option><option value="dialect">潮汕话文稿</option><option value="en">English</option>
+        <label>讲解语言<select id="humanLang">
+          <option value="zh">普通话</option><option value="dialect">潮汕话 · 汕头音</option><option value="en">English</option>
         </select></label>
       </div>
-      <p class="answer" id="humanText"></p>
-      <div class="row">
-        <button class="primary" id="speakBtn" data-icon="play">开始讲解</button>
-        <button id="stopSpeakBtn" data-icon="stop" disabled>停止</button>
+      <div id="humanText" class="answer" tabindex="0" aria-label="讲解稿"></div>
+      <div class="voice-controls">
+        <div class="row voice-time"><span id="elapsed">0:00</span>
+          <input type="range" id="humanSeek" min="0" max="1" step="0.01" value="0" disabled aria-label="讲解进度">
+          <span id="totalTime">0:00</span></div>
+        <div class="row">
+          <button class="primary" id="speakBtn" data-icon="play">开始讲解</button>
+          <button id="stopSpeakBtn" data-icon="stop" disabled>停止</button>
+          <select id="humanSpeed" aria-label="讲解速度"><option value=".75">0.75 倍</option><option value="1" selected>正常速度</option><option value="1.25">1.25 倍</option></select>
+        </div>
+        <p id="humanMode" class="sub" role="status"></p>
       </div>
-      <p id="humanMode" class="sub" role="status"></p>
     </div>
   </section>
   <section class="pair" id="tab-qa" hidden>
