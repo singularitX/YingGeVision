@@ -65,3 +65,18 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/live/frame", headers=headers, data=b"invalid").status_code, 400)
         self.engine.detect_frame.assert_not_called()
         self.assertEqual(self.send(headers).get_json()["frames"], 1)
+
+    def test_kneeling_with_extended_arms_is_not_seated(self):
+        pose = dict(kind="human", number=1, action_id="qishi", action="起势跪槌",
+                    pose_score=95, box=[0, 0, 120, 110], tips=[])
+        self.engine.detect_frame.return_value = [
+            dict(pose, id=i, feat=dict(leg_len=.7, min_knee=70, arm_span=span))
+            for i, span in [(1, 2.4), (2, .5)]
+        ]
+        headers = self.start("camera")
+        for _ in range(3):
+            data = self.send(headers).get_json()
+        performer, seated = data["summary"]
+        self.assertEqual((performer["role"], seated["role"]), ("表演者", "观众/陪练"))
+        self.assertEqual((performer["valid"], performer["pose_mean"]), (3, 95))
+        self.assertGreater(performer["score"], seated["score"])

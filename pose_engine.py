@@ -417,7 +417,9 @@ class SubjectScore:
         x, y, r, b = row["box"]
         self.height += b - y
         knee = feat.get("min_knee", 170)
-        self.sitting += feat.get("leg_len", 1.4) < .95 and knee < 110
+        # 起势跪槌本身就要求屈膝。双臂展开符合该式时，不能将跪姿算作观众久坐。
+        kneeling = action == "qishi" and feat.get("arm_span", 0) >= ACTION_BY_ID["qishi"]["targets"]["arm_span"][0]
+        self.sitting += not kneeling and feat.get("leg_len", 1.4) < .95 and knee < 110
         if action != "other":
             self.seen.add(action)
             self.recognized += 1
@@ -476,6 +478,7 @@ class SubjectScore:
         return {
             **self.identity, **profiles[self.identity["kind"]], "profiles": profiles, "frames": self.frames,
             "visible_ratio": round(self.frames / max(frame_count or self.frames, 1), 3),
-            "motion": round(motion, 4), "coverage": len(self.seen),
+            "motion": round(motion, 4), "coverage": len(self.seen), "valid": self.valid,
+            "pose_mean": round(dims["pose"], 1),
             "top_actions": [{"name": name, "count": count} for name, count in top],
         }

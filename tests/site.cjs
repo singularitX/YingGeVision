@@ -225,6 +225,142 @@ async function main(){
     await analyze();await stop();
   }
 
+  async function danceCamera(){
+    await home();
+    await page.selectOption('#videoSelect','sample:教学视频.mp4');
+    // 用示范视频模拟入镜、离场和重新入镜，仍由服务端逐帧推理。
+    await page.evaluate(()=>{
+      const sample=document.querySelector('#video').cloneNode();
+      sample.loop=sample.muted=true;
+      window.emptyScene=false;
+      navigator.mediaDevices.getUserMedia=async()=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=768;canvas.height=432;
+        const ctx=canvas.getContext('2d'),stream=canvas.captureStream(10);
+        await sample.play();
+        const timer=setInterval(()=>{
+          if(!stream.active){clearInterval(timer);sample.pause();return}
+          if(window.emptyScene)ctx.fillRect(0,0,768,432);
+          else ctx.drawImage(sample,0,0,768,432);
+        },100);
+        return stream;
+      };
+    });
+  }
+  async function recording(){
+    await danceCamera();
+    await click('#camBtn');await wait('.meter');
+    const track=await page.evaluateHandle(()=>document.querySelector('#video').srcObject.getVideoTracks()[0]);
+    await click('#recordBtn');await wait('#pauseRecord');
+    await page.waitForFunction(()=>/ · (1[2-9]|[2-9]\d) 帧/.test(document.querySelector('#status').textContent));
+    await click('#pauseRecord');await wait('#reviewBar');
+    await page.waitForFunction(()=>document.querySelector('#replay').readyState>=2);
+    const n=sent.length;
+    const time=()=>$('#replay').evaluate(v=>v.currentTime);
+    console.log('paused',await time(),await $('#phaseScores').innerText(),await $('#saveClip').getAttribute('download'));
+    assert.equal(await $('#phaseScores button').count(),4);
+    const start=await time();
+    await click('#prevPose');assert.ok(await time()<start);
+    await click('#nextPose');assert.ok(Math.abs(await time()-start)<.03);
+    await $('#phaseScores button:enabled').first().click();
+    await page.waitForFunction(()=>!document.querySelector('#replay').seeking);
+    assert.match(await $('#poseReadout').textContent(),/匹配/);
+    await $('#reviewSeek').evaluate(el=>{el.value='0';el.dispatchEvent(new Event('input'))});
+    await page.selectOption('#reviewSpeed','0.25');
+    await click('#reviewPlay');
+    await page.waitForFunction(()=>document.querySelector('#replay').currentTime>.1);
+    await click('#reviewPlay');
+    assert.equal(await $('#replay').evaluate(v=>v.playbackRate),.25);
+    assert.equal(sent.length,n);
+    await shot('暂停复盘');
+    const save=page.waitForEvent('download');
+    await click('#saveClip');
+    const dl=await save;
+    const file=out+dl.suggestedFilename();
+    await dl.saveAs(file);assert.ok(fs.statSync(file).size>1000);
+    await click('#recordBtn');await wait('#pauseRecord');
+    await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('实时推理'));
+    await wait('#scoreDetail .meter');await page.waitForTimeout(900);
+    const stopped=page.waitForResponse(r=>r.url().endsWith('/api/live/stop'));
+    await click('#finishRecord');
+    const data=await (await stopped).json();
+    await wait('#backToLesson');
+    assert.equal(await track.evaluate(t=>t.readyState),'ended');
+    assert.equal(await $('#clipList option').count(),2);
+    assert.equal(await $('.score').textContent(),String(data.people[0].score));
+    assert.equal(await $('#centerPlay').isVisible(),false);
+    assert.equal(await $('#transport').isVisible(),false);
+    await page.selectOption('#clipList','0');
+    await page.waitForFunction(()=>document.querySelector('#replay').readyState>=2);
+    await shot('录像复盘');
+    await page.setViewportSize({width:360,height:800});
+    await shot('手机复盘');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360);
+    await page.setViewportSize({width:1440,height:960});
+    await click('#backToLesson');await wait('#transport');await click('#openReview');
+    await wait('#reviewBar');await click('#backToLesson');
+    await page.selectOption('#videoSelect','sample:3.mp4');
+    assert.ok(await $('#openReview').isHidden()&&await $('#phaseScores').isHidden());
+    console.log('recording, phase link, step, slow playback, download, resume and review OK');
+  }
+  async function pausedFinish(){
+    await danceCamera();
+    await click('#camBtn');await wait('#recordBtn');
+    await click('#recordBtn');await wait('#pauseRecord');await wait('#scoreDetail .meter');
+    await page.waitForTimeout(600);
+    await click('#pauseRecord');await wait('#reviewBar');
+    const score=await $('.score').textContent();
+    await page.evaluate(()=>window.emptyScene=true);
+    await click('#recordBtn');await wait('#pauseRecord');
+    await page.waitForFunction(()=>document.querySelector('#peopleCount').textContent.includes('真人 0'));
+    await page.waitForTimeout(800);
+    await click('#pauseRecord');await wait('#reviewBar');
+    assert.equal(await $('#clipList').inputValue(),'1');
+    await $('#phaseScores button:enabled').first().click();
+    assert.equal(await $('#clipList').inputValue(),'0');
+    await page.waitForFunction(()=>document.querySelector('#poseReadout').textContent.includes('匹配'));
+    await click('#finishRecord');await wait('#backToLesson');
+    assert.equal(await $('.score').textContent(),score);
+    assert.ok(await $('#transport').isHidden()&&await $('#cover').isHidden());
+    assert.ok(await $('#reviewBar').isVisible());
+    console.log('cross-clip phase link and finishing while paused OK');
+  }
+  async function cameraScores(){
+    await danceCamera();
+    await $('#video').evaluate(v=>v.currentTime=3);
+    await page.waitForFunction(()=>!document.querySelector('video').seeking);
+    await click('#camBtn');await wait('#scoreDetail .meter');
+    await page.evaluate(()=>window.emptyScene=true);
+    await page.waitForFunction(()=>document.querySelector('#peopleCount').textContent.includes('真人 0'));
+    assert.ok(await $('.score').isVisible());
+    assert.match(await $('.presence').textContent(),/累计记录/);
+    await page.evaluate(()=>window.emptyScene=false);
+    await page.waitForFunction(()=>document.querySelector('.presence')?.textContent.startsWith('当前 ·'));
+    await click('#multiPick');await click('#steps');
+    const stopped=page.waitForResponse(r=>r.url().endsWith('/api/live/stop'));
+    await click('#camBtn');
+    const {people}=await (await stopped).json();
+    await wait('#transport');
+    await page.waitForFunction(()=>document.querySelector('video').currentTime>=2.9&&!document.querySelector('video').seeking);
+    assert.ok(await $('#feedback').isVisible());
+    assert.equal(await $('#peopleList button').count(),people.length);
+    const id=Number(await $('#peopleList [aria-current=true]').getAttribute('data-id'));
+    const score=people.find(p=>p.id===id).score;
+    assert.ok(score!=null);
+    assert.equal(await $('.score').textContent(),String(score));
+    assert.equal(await $('.meter').count(),5);
+    assert.ok(await $('#skeletonScope').isHidden());
+    assert.ok(await $('#overlay').evaluate(c=>!c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(Boolean)));
+    await click('#playBtn');await page.waitForFunction(()=>document.querySelector('video').currentTime>3.1);
+    assert.equal(await $('.score').textContent(),String(score));
+    await page.evaluate(()=>window.emptyScene=true);
+    await click('#camBtn');
+    await page.waitForFunction(()=>/实时推理 · [1-9]/.test(document.querySelector('#status').textContent));
+    await click('#camBtn');await wait('#transport');
+    assert.equal(await $('.score').count(),0);
+    assert.match(await $('#scoreDetail').textContent(),/无法评分/);
+    console.log('camera scores retained after exit and stop, cleared on restart',score);
+  }
   async function camera(){
     await page.context().grantPermissions(['camera'],{origin:base});
     await home();await page.selectOption('#videoSelect','sample:3.mp4');await analyze();
@@ -243,10 +379,11 @@ async function main(){
     const track=await page.evaluateHandle(()=>document.querySelector('video').srcObject.getVideoTracks()[0]);
     await page.waitForTimeout(1250);
     console.log('Live first and last',frames[0],frames.at(-1));
+    const stopped=page.waitForResponse(r=>r.url().endsWith('/api/live/stop'));
     await click('#camBtn');
     assert.equal(await track.evaluate(t=>t.readyState),'ended');
     await page.waitForFunction(()=>!document.getElementById('camBtn').disabled,null,{timeout:5000});
-    assert.equal(await $('#peopleList button').count(),0);
+    assert.equal(await $('#peopleList button').count(),(await (await stopped).json()).people.length);
     assert.ok(frames.length>1);
     assert.ok((await $('#video').evaluate(v=>v.currentSrc)).endsWith('3.mp4'));
     assert.equal(await $('#video').evaluate(v=>v.muted),false);
@@ -384,7 +521,7 @@ async function main(){
     console.log('denied camera & late speech cancellation OK');
   }
   try{
-    for(const key of process.argv.slice(2))await ({layout,lesson,preview,upload,camera,culture,cancel})[key]();
+    for(const key of process.argv.slice(2))await ({layout,lesson,preview,upload,recording,pausedFinish,cameraScores,camera,culture,cancel})[key]();
   }finally{await browser.close();console.log('errors',errors)}
   assert.deepEqual(errors,[]);
 }

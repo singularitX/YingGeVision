@@ -46,7 +46,7 @@ def check_start():
         raise SystemExit("缺少有效姿态模型，请恢复 models/yolo26l-pose.pt。")
     for name in ("models/yoloe-26s-seg.pt", "models/person-robot.npy", "models/rtmpose-t-body7.onnx",
                  "subject_detection.py", "models/yolo26n-reid.onnx", "person_reid.py", "index.html", "culture.html", "app.py", "static/common.js", "static/site.css",
-                 "static/lesson.js", "static/lesson.css", "static/culture.js", "static/culture.css"):
+                 "static/practice.js", "static/lesson.js", "static/lesson.css", "static/culture.js", "static/culture.css"):
         if not (ROOT / name).is_file():
             raise SystemExit("缺少网站文件 " + name + "，请从备份恢复。")
     for name in ("static/human/achui.png", "static/human/gestures.mp4", "static/human/motion.json",

@@ -6,9 +6,10 @@
   <title>动作教学 · 英歌舞 AI 教学</title>
   <link rel="icon" href="/static/mask.svg">
   <link rel="stylesheet" href="/static/site.css">
-  <link rel="stylesheet" href="/static/lesson.css?v=live1">
-  <script defer src="/static/common.js"></script>
-  <script defer src="/static/lesson.js?v=live1"></script>
+  <link rel="stylesheet" href="/static/lesson.css?v=review1">
+  <script defer src="/static/common.js?v=review1"></script>
+  <script defer src="/static/practice.js?v=review1"></script>
+  <script defer src="/static/lesson.js?v=review1"></script>
 </head>
 <body>
 <header></header>
@@ -27,12 +28,25 @@
       <div id="theatre">
         <div id="stage" class="stage">
           <video id="video" preload="metadata" playsinline controls></video>
+          <video id="replay" hidden playsinline muted aria-label="练习录像"></video>
           <canvas id="overlay" aria-hidden="true"></canvas>
           <div class="cover" id="cover" hidden>
             <div class="cover-text"><span>潮汕英歌舞</span><strong>基础动作教学</strong></div>
           </div>
           <span id="badge" hidden></span>
           <button id="centerPlay" data-icon="play" aria-label="播放视频"></button>
+        </div>
+        <div id="reviewBar" hidden>
+          <input id="reviewSeek" type="range" min="0" max="1" step="0.01" value="0" aria-label="录像进度">
+          <div class="controls">
+            <button id="reviewPlay" aria-label="播放录像" data-icon="play"></button>
+            <span class="time" id="reviewTime"></span>
+            <div class="spacer"></div>
+            <button id="prevPose">上一帧</button>
+            <button id="nextPose">下一帧</button>
+            <select id="reviewSpeed" aria-label="复盘速度"><option value="0.25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1.0×</option></select>
+            <button id="reviewBone" data-icon="bone" aria-label="显示录像骨架" aria-pressed="true"></button>
+          </div>
         </div>
         <div id="transport">
           <input type="range" aria-label="播放进度" id="seek" min="0" max="1" step=".01" value="0">
@@ -50,8 +64,21 @@
       </div>
       <div class="actions">
         <div class="notice"><span id="status" role="status" class="dot">准备视频中</span></div>
+        <button id="recordBtn" hidden class="primary" title="开始新一轮评分，只在本页录制画面，不录音">开始录制</button>
+        <button id="pauseRecord" hidden>暂停复盘</button>
+        <button id="finishRecord" hidden class="primary">结束练习</button>
+        <button id="backToLesson" hidden>返回教学</button>
+        <button id="openReview" hidden>回看录像</button>
         <button id="stopAnalysis" hidden data-icon="stop">停止分析</button>
         <button id="runBtn" data-icon="scan" class="primary">开始实时分析</button>
+      </div>
+      <div id="reviewInfo" hidden>
+        <div class="row">
+          <select id="clipList" aria-label="选择录像片段"></select>
+          <strong id="poseReadout"></strong>
+          <a id="saveClip" class="link" data-icon="down" download>下载本段</a>
+        </div>
+        <p id="poseTip" class="sub"></p>
       </div>
     </section>
     <aside class="panel reference">
