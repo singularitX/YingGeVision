@@ -1,0 +1,78 @@
+const $ = id => document.getElementById(id);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const paths = {
+  learn:'M5 3 21 19l-2 2L3 5zM14 7l5-5 3 3-5 5M10 16l-5 5-2-2 5-5M5 7l2-2m10 14 2-2',
+  hall:'M2 9q5-1 10-6 5 5 10 6H2Zm3 3v6m5-6v6m4-6v6m5-6v6M2 21h20',
+  help:'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14',
+  upload:'M12 16V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
+  camera:'M4 5h10q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM16 10l6-4v12l-6-4',
+  scan:'M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M2 12h20M9 8h6m-6 8h6',
+  again:'M4 10a8 8 0 1 1 1 6M4 4v6h6',
+  play:'M7 4v16l13-8Z',stop:'M5 5h14v14H5z',pause:'M8 5v14m8-14v14',
+  user:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
+  graph:'M15 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M8 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0m14 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 15l5-7m2 0 5 7M9 18h6',
+  roles:'M8 3 2 6l2 6 3-1v10h10V11l3 1 2-6-6-3a4 4 0 0 1-8 0Z',
+  human:'M4 14a8 8 0 1 1 16 0v3q0 4-7 4M4 11h3v6H4q-2 0-2-3t2-3Zm16 0h-3v6h3q2 0 2-3t-2-3ZM10 13h.01M14 13h.01M10 16q2 2 4 0',
+  down:'M12 3v13l5-5m-5 5-5-5M3 16v5h18v-5',
+  qa:'M6 18H5q-3 0-3-3V7q0-3 3-3h14q3 0 3 3v8q0 3-3 3h-7l-6 4zM8 9h8m-8 5h4',
+  craft:'m4 16 11-11 4 4L8 20l-5 1zM12 8l4 4M5 3v5M2.5 5.5h5M19 15v6m-3-3h6',
+  close:'M6 6l12 12M6 18 18 6', next:'m9 5 7 7-7 7',
+  list:'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
+  chart:'M4 20v-7m6 7V4m6 16V8m6 12V3',
+  film:'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2Zm6 5v6l5-3Z',
+  full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+  bone:'M9 4a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM4 12l6-4 5 2 5-5M11 8l1 6-6 7m6-7 5 1 2 6',
+  sound:'M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8m3-11q7 7 0 14',
+  mute:'M3 9h4l5-5v16l-5-5H3Zm13 0 6 6m0-6-6 6',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6'
+};
+function icon(name) {
+  return '<svg class="icon i-'+name+'" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[name]+'"/></svg>';
+}
+function decorate(root=document) {
+  root.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)));
+}
+async function api(url, options={}) {
+  const res=await fetch(url,options);
+  const data=await res.json().catch(()=>null);
+  if (!res.ok || !data?.ok) throw new Error(data?.error || '本地服务暂时不可用，请检查启动窗口。');
+  return data;
+}
+function post(url, body, signal) {
+  return api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
+}
+function flash(el) {
+  if(!reduced.matches) el.animate([{opacity:.35, transform:'translateY(5px)'}, {opacity:1,transform:'none'}],{duration:260,easing:'ease-out'});
+}
+function options(el,rows) {
+  el.replaceChildren(...rows.map(item=>new Option(item.name,item.id)));
+}
+function selectIn(el, selector, current) {
+  el.querySelectorAll(selector).forEach(btn=>btn.setAttribute('aria-pressed',String(btn===current)));
+}
+function lens(el) {
+  el.addEventListener('pointermove',e=>{
+    if(reduced.matches || e.pointerType!=='mouse') return;
+    const r=el.getBoundingClientRect();
+    el.style.setProperty('--x', (e.clientX-r.left)+'px');
+    el.style.setProperty('--y', (e.clientY-r.top)+'px');
+  });
+}
+const isCulture = location.pathname==='/culture';
+document.querySelector('header').innerHTML=`
+<div class="wrap mast">
+<a href="/" class="brand"><img src="/static/mask.svg" width="48" height="48" alt="">英歌舞<span>AI 教学</span></a>
+<nav aria-label="主导航"><a href="/" data-icon="learn" ${isCulture?'':'aria-current="page"'}>动作教学</a><a href="/culture" data-icon="hall" ${isCulture?'aria-current="page"':''}>文化展陈</a></nav>
+<div class="tools"><span id="meta">连接中</span><button id="guide" data-icon="help" aria-label="使用指南"><span>使用指南</span></button></div></div>`;
+document.body.insertAdjacentHTML('beforeend',`<dialog id="manual" aria-labelledby="manualTitle">
+<form method="dialog"><button data-icon="close" aria-label="关闭指南"></button></form>
+<h2 id="manualTitle">使用指南</h2>
+<h3>练习与回放</h3><p>选择示例或导入本地视频，点击「开始动作分析」。切换评分人物，回放时查看高亮骨骼。重新分析会重新计算当前视频。</p>
+<p>点击标准动作可定位教学视频。摄像头练习时请全身入镜，关闭后回到原视频。评分供练习参考。</p>
+<h3>文化展陈</h3><p>从知识图谱进入讲解，或选择角色制作海报。扫描时将识别卡对准镜头，也可直接选卡阅读。数字人首次合成需要等待，停止后不会自动播放。</p>
+<small id="engine"></small></dialog>`);
+decorate();
+$('guide').onclick=()=>$('manual').showModal();
+function connected(message='本地服务已连接') {
+  $('meta').textContent=message;
+  $('meta').classList.add('online');
+}

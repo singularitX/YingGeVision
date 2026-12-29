@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs><g id="half">
+<path fill="#e24430" d="M32 2 21 9 9 5 3 19l4 12-5-3 5 13 9 6 2 6 14 9Z"/>
+<path fill="#211e1b" d="M32 12 22 17 9 12l5 10-6-2 4 14 9 3-6 2 8 6 5-4-4-5 8-7Z"/>
+<path fill="#fff5db" d="M10 14q10 7 18 7l1 6Q16 23 10 14M13 26l13 4q-8 7-13-4M8 34q2 5 10 8l4 7L9 42Z"/>
+<path fill="#211e1b" d="M32 43 22 48l3 7 7 4Z"/>
+<path fill="#fff5db" d="m32 47-7 2 4 2h3ZM32 53l-4 1 4 2Z"/>
+<path fill="#f6c476" d="m32 6-6 6 6 5Z"/>
+</g></defs>
+<use href="#half"/><use href="#half" transform="translate(64) scale(-1 1)"/>
+<path fill="#fff5db" d="m32 28-4 10 4 2 4-2Z"/>
+</svg>

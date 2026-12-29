@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>动作教学 · 英歌舞 AI 教学</title>
+  <link rel="icon" href="/static/mask.svg">
+  <link rel="stylesheet" href="/static/site.css">
+  <link rel="stylesheet" href="/static/lesson.css">
+  <script defer src="/static/common.js"></script>
+  <script defer src="/static/lesson.js"></script>
+</head>
+<body>
+<header></header>
+<main class="wrap">
+  <div class="intro">
+    <h1>动作研习室<span class="seal">潮汕</span></h1>
+    <div class="row sources">
+      <label class="source" data-icon="film"><select id="videoSelect" aria-label="选择视频"></select></label>
+      <input id="file" type="file" accept="video/*" hidden>
+      <button id="importBtn" data-icon="upload" disabled>导入视频</button>
+      <button id="camBtn" data-icon="camera" disabled>打开摄像头</button>
+    </div>
+  </div>
+  <div class="desk">
+    <section class="player panel" aria-label="动作视频和骨骼回放">
+      <div id="theatre">
+        <div id="stage" class="stage">
+          <video id="video" preload="metadata" playsinline controls></video>
+          <canvas id="overlay" aria-hidden="true"></canvas>
+          <div class="cover" id="cover" hidden>
+            <div class="cover-text"><span>潮汕英歌舞</span><strong>基础动作教学</strong></div>
+          </div>
+          <span id="badge" hidden></span>
+          <button id="centerPlay" data-icon="play" aria-label="播放视频"></button>
+        </div>
+        <div id="transport">
+          <input type="range" aria-label="播放进度" id="seek" min="0" max="1" step=".01" value="0">
+          <div class="controls">
+            <button id="playBtn" data-icon="play" aria-label="播放"></button>
+            <span class="time"><b id="elapsed">00:00</b> / <span id="duration">--:--</span></span>
+            <div class="spacer"></div>
+            <button id="boneBtn" title="分析后可显示或隐藏骨骼" aria-pressed="true" data-icon="bone">骨骼<span>叠加</span></button>
+            <select id="speed" aria-label="播放速度"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2.0×</option></select>
+            <button id="sound" data-icon="sound" aria-label="静音"></button>
+            <input id="volume" type="range" min="0" max="1" value="1" step=".05" aria-label="音量">
+            <button id="full" data-icon="full" aria-label="全屏"></button>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <div class="notice"><span id="status" role="status" class="dot">读取视频中</span><progress id="bar" max="1" value="0" hidden></progress></div>
+        <button id="forceBtn" data-icon="again">重新分析</button>
+        <button id="runBtn" data-icon="scan" class="primary">开始动作分析</button>
+      </div>
+    </section>
+    <aside class="panel reference">
+      <div class="switcher">
+        <button id="steps" data-icon="list" aria-pressed="true" aria-controls="seqList">标准动作</button>
+        <button id="scores" data-icon="chart" aria-pressed="false" aria-controls="feedback">分析反馈</button>
+      </div>
+      <div id="seqList" aria-label="定位教学视频"></div>
+      <section id="feedback" hidden>
+        <div id="peopleList" aria-label="评分人物"></div>
+        <div id="scoreDetail"></div>
+      </section>
+    </aside>
+  </div>
+  <section class="panel notes">
+    <div class="lesson">
+      <div class="titleline"><h2>动作要领</h2><span id="phase"></span></div>
+      <h3 id="actionName"></h3><p id="summary"></p>
+      <details><summary>动作背后的文化</summary><div id="story"></div></details>
+    </div>
+    <div id="cultureCard">
+      <figure class="lens"><img id="rolePhoto" alt="练习角色扮相"></figure>
+      <div class="roleCopy">
+        <div class="titleline"><h2>练习角色</h2>
+          <label class="roleField" data-icon="user"><select id="roleSelect" aria-label="选择练习角色">
+            <option value="role_touchui">头槌</option><option value="role_erchui">二槌</option>
+            <option value="role_likui">李逵</option><option value="role_qinming">秦明</option>
+            <option value="role_guansheng">关胜</option><option value="role_shiqian">时迁</option>
+            <option value="role_wusong">武松</option><option value="role_luzhishen">鲁智深</option>
+          </select></label>
+        </div>
+        <p id="roleSummary"></p>
+        <a class="link" id="roleLink" href="/culture#roles">查看角色扮相<svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+      </div>
+    </div>
+  </section>
+  <footer id="model">英歌舞 AI 教学</footer>
+</main>
+</body></html>

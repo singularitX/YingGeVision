@@ -1,0 +1,103 @@
+.intro{padding-bottom:20px}
+.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;border-bottom:1px solid #dcd4c5;padding-bottom:16px}
+.tabs button{font-weight:600;font-size:16px;border:0;background:transparent;min-height:50px}
+.tabs [aria-pressed=true],.tabs [aria-pressed=true]:enabled:hover{color:white;background:var(--red);box-shadow:0 3px 9px #be37201f}
+main>section,.picks{margin-top:20px}
+main>section{animation:enter .3s var(--ease)}
+.picks{margin-bottom:18px;gap:8px}
+.picks button{min-height:40px;padding:6px 17px;border-radius:22px}
+.atlas,.pair,.exhibit{display:grid;gap:22px;grid-template-columns:minmax(280px, .39fr) minmax(0,1fr);align-items:start}
+.directory{padding:16px 10px 10px;position:sticky;top:12px}
+.search{display:flex;align-items:center;position:relative;margin:0 6px 12px}
+.search .icon{position:absolute;left:14px;color:var(--dim)}
+.search input{width:100%;background:var(--soft);padding-left:43px}
+#nodeList{max-height:clamp(350px,55vh,630px);overflow:auto;scrollbar-width:thin;scrollbar-color:#cfc6b6 transparent}
+#nodeList button{justify-content:start;width:100%;border:0;min-height:52px;text-align:left;gap:10px;padding-inline:12px;background:transparent}
+#nodeList button[aria-pressed=true],#nodeList button:hover{background:var(--blush);color:var(--red)}
+#nodeList b{font-size:15px;flex:1}#nodeList small{font-size:12px}
+#nodeList svg{width:15px}
+#nodeDetail,.exhibit,.questions{overflow:hidden}
+.panorama{height:clamp(190px,19vw,320px);position:relative;background:var(--night)}
+.panorama img{width:100%;height:100%;object-fit:cover;object-position:center 42%}
+.panorama:after{content:"";position:absolute;inset:0;background:linear-gradient(5deg,#160e09c7,transparent 65%)}
+.panorama h2{position:absolute;bottom:9%;left:4%;z-index:1;color:white;font-size:clamp(30px,3vw,48px);text-shadow:0 1px 6px #0008}
+.panorama h2 small{display:block;color:#ffe3ae;font:14px "Microsoft YaHei";margin-bottom:7px;letter-spacing:.16em}
+.reading{padding:22px 4% 28px}
+.tags{display:flex;gap:8px;flex-wrap:wrap}
+.tags span{font-size:13px;background:var(--soft);border-radius:4px;padding:3px 10px;color:var(--bronze)}
+.lead{font-weight:600;font-size:17px;margin:14px 0 9px}
+.reading h3{border-top:1px solid var(--line);padding-top:16px;margin:20px 0 12px}
+.reading .row{gap:8px}
+.reading button small{color:var(--bronze)}
+.exhibit{grid-template-columns:minmax(300px,.8fr) minmax(0,1.3fr);align-items:stretch;gap:0}
+.portrait,.work{position:relative;background:#242220 url(clouds.svg) center/cover;isolation:isolate;display:grid;place-items:center;min-height:400px}
+.portrait img,.portrait video,.portrait canvas{height:clamp(440px,57vh,650px);object-fit:contain;width:100%;background:#191818}
+#rolePhoto{object-fit:cover;object-position:50% 30%}
+figcaption{background:#191818;color:#f5d392;width:100%;text-align:center;padding:10px;font-size:14px}
+.copy{align-self:center;padding:clamp(26px,4vw,70px);min-width:0}
+.copy h2{font-size:30px}
+#roleDetail h2{font-size:40px;margin:12px 0}
+.costume{border-left:3px solid var(--gold);margin:22px 0;padding:4px 14px;color:var(--bronze)}
+.pair{grid-template-columns:1fr 1fr}
+.box{padding:clamp(22px,2.2vw,38px)}
+.box h2{margin-bottom:20px}
+.camera{position:relative;border-radius:10px;background:#252422;overflow:hidden;aspect-ratio:16/10;margin-bottom:16px}
+#arVideo{width:100%;height:100%;object-fit:contain}
+#scanHint{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;color:#f3dcb0;gap:15px;font-size:14px}
+#scanHint svg{width:52px;height:52px;stroke-width:1.1}
+.sub{margin-top:12px}
+#arCards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+#arCards button{padding:6px;flex-direction:column;gap:6px;font-size:13px}
+#arCards img{width:100%;max-height:145px;object-fit:contain;background:var(--soft);border-radius:5px}
+#arCards button:hover{transform:translateY(-3px)}
+#arResult:not(:empty){margin-top:16px}#arResult h3{color:var(--red)}
+.fields{display:flex;gap:16px;margin:24px 0;flex-wrap:wrap}
+.fields label{flex:1;min-width:130px;color:var(--dim);font-size:14px}
+.fields select{display:block;width:100%;color:var(--ink);margin-top:6px}
+.answer{white-space:pre-wrap;line-height:1.9}
+#humanText,#craftNote{margin:16px 0 24px}
+#humanMode{min-height:42px}
+#humanMode.playing{color:var(--ok)}
+textarea{width:100%;min-height:110px;resize:vertical;margin-bottom:12px}
+#qaAnswer:not(:empty){padding:18px 0;border-top:1px solid var(--line);margin-top:24px}
+.questions{padding-bottom:16px}
+.questions img{width:100%;height:160px;object-fit:cover;object-position:50% 30%}
+.questions h3{padding:18px 24px 8px}
+#qaExamples{max-height:360px;overflow:auto}
+#qaExamples button{justify-content:space-between;text-align:left;padding:12px 24px;border:none;border-radius:0;width:100%}
+#qaExamples .icon{color:var(--bronze);width:16px}
+.work{background-color:#ede6d8;background-size:80%;background-blend-mode:soft-light;padding:28px;min-height:460px}
+#craftMark{width:38%;opacity:.7}
+#craftCanvas{max-height:540px;width:auto;box-shadow:0 8px 36px #3e210b2e}
+#credits{font-size:12px}
+#loadState{padding:24px 0}
+@media(max-width:1050px){
+ .tabs{gap:4px}.tabs button{padding:8px;font-size:14px}
+ .picks button{padding:6px 12px}.pair,.atlas{gap:14px}
+ .reading{padding:18px}.copy{padding:26px}
+}
+@media(max-width:850px){
+ .tabs{grid-template-columns:repeat(3,1fr)}
+ .atlas{grid-template-columns:245px minmax(0,1fr)}#nodeList button{flex-wrap:wrap;gap:5px}
+ .pair{grid-template-columns:1fr}.exhibit{grid-template-columns:38% 1fr}
+ .fields{gap:8px}.work{padding:12px;min-height:300px}
+ #tab-ar .row{gap:6px}#tab-ar .row button{padding:8px}
+}
+@media(max-width:720px){
+ .tabs{padding-bottom:12px}.tabs button{flex-direction:column;gap:3px;min-height:66px;font-size:13px;padding:4px}
+ .picks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+ .picks button{padding:4px 6px;font-size:13px;min-height:44px}
+ .atlas,.exhibit{grid-template-columns:minmax(0,1fr)}
+ .directory{position:static;padding:10px}
+ #nodeList{max-height:160px}#nodeList button{min-height:46px}
+ .panorama{height:180px}.lead{font-size:16px}
+ .reading button{padding:6px 9px;font-size:13px}
+ .portrait img,.portrait video,.portrait canvas{height:auto;max-height:380px}
+ .portrait{min-height:0}.copy,.box{padding:18px}
+ .copy h2,#roleDetail h2{font-size:25px}
+ .copy .row,.box .row{gap:6px}.copy button,#tab-ar .row button{font-size:13px;padding:7px 9px}
+ .fields{margin:14px 0}.fields label{min-width:120px}
+ #arCards{gap:6px}#arCards button{font-size:12px}
+ #craftMark{width:100px}.work{min-height:240px}
+ #credits:before,#credits:after{display:none}
+}
