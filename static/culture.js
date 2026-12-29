@@ -2,7 +2,20 @@
 let graph, category='', currentRole, currentTab;
 const nodes=new Map(), roles=new Map();
 const photos={history:'puning_show',roles:'heroes',costume:'makeup',music:'perform',folk:'yingge1',heritage:'shantou',action:'hero',formation:'puning_show',school_chaoyang:'heroes',story_daming:'hero',prop_chui:'black_face',costume_face:'red_face'};
-const photoFor=node=>roles.get(node.id)?.photo||'/static/photos/'+(photos[node.id]||photos[node.category]||'hero')+'.jpg';
+// 仅知识图谱使用横幅，按照片分别定位脸谱；角色介绍和海报沿用原竖图。
+const graphBanners={
+  role_touchui:14, role_erchui:4, role_shiqian:8,
+  role_qinming:17, role_guansheng:38, role_likui:3,
+  role_luzhishen:41,
+  // 武松配图《潮汕英歌舞巡演》Zoemonday，原图未修改，页面等比裁切。
+  // https://commons.wikimedia.org/wiki/File:潮汕英歌舞巡演.jpg · https://creativecommons.org/licenses/by-sa/4.0/
+  role_wusong:26, role_songjiang:48, role_gongsunsheng:42,
+  costume_face:64, costume_cloth:28, costume_pattern:54, prop_chui:16,
+  music_ban:54, music_emotion:40
+};
+const photoFor=node=>Object.hasOwn(graphBanners,node.id)
+  ? '/static/photos/graph/'+node.id+'.jpg'
+  : roles.get(node.id)?.photo||'/static/photos/'+(photos[node.id]||photos[node.category]||'hero')+'.jpg';
 const tags=node=>'<div class="tags">'+node.tags.map(t=>'<span>'+t+'</span>').join('')+'</div>';
 function route(){
   if(!graph)return;
@@ -43,6 +56,9 @@ function renderNode(node){
     <button class="link" data-hear="${node.id}">${icon('human')}听讲解</button></div>
     <p class="lead">${node.summary}</p><p>${node.detail}</p>
     ${related?'<h3>关联条目</h3><div class="row">'+related+'</div>':''}</div>`;
+  if(Object.hasOwn(graphBanners,node.id)){
+    target.querySelector('.panorama img').style.objectPosition='center '+graphBanners[node.id]+'%';
+  }
   selectIn($('nodeList'),'button',$('nodeList').querySelector('[data-node="'+node.id+'"]'));
   flash(target);
 }
