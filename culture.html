@@ -90,15 +90,47 @@
     </div>
   </section>
   <section class="pair" id="tab-qa" hidden>
-    <div class="panel box">
-      <div class="titleline"><h2>文化问答</h2></div>
-      <textarea id="qaInput" aria-label="输入问题" placeholder="想了解英歌舞的哪一面？"></textarea>
-      <button class="primary" id="qaBtn" data-icon="qa">提问</button>
-      <p class="answer" id="qaAnswer" role="status"></p>
-      <div class="row" id="related"></div>
+    <div class="panel">
+      <img class="qa-banner" src="/static/photos/hero.jpg" alt="英歌舞者的彩绘脸谱与头饰" loading="lazy">
+      <div class="titleline">
+        <h2>文化问答</h2>
+        <select id="qaMode" aria-label="回答模式" aria-describedby="qaStatus">
+          <option value="auto">自动模式</option>
+          <option value="local">仅本地</option>
+        </select>
+        <button id="qaClear" class="link" disabled>清空对话</button>
+      </div>
+      <div class="qa-chat">
+        <p id="qaStatus" role="status">正在检查问答服务…</p>
+        <div id="qaWelcome">
+          <img src="/static/mask.svg" alt="" width="54" height="54">
+          <h3>你想了解英歌舞的哪一面？</h3>
+          <p>直接提问，或选一个话题开始聊。</p>
+          <div class="row">
+            <button>什么是槌花？</button>
+            <button>谁在领舞？</button>
+            <button>何时看巡游？</button>
+          </div>
+        </div>
+        <div id="qaAnswer" role="log" aria-label="问答记录" tabindex="0" hidden>
+          <div id="related"></div>
+        </div>
+      </div>
+      <form class="qa-bottom" id="qaForm" autocomplete="off">
+        <textarea id="qaInput" rows="1" maxlength="500" aria-label="输入问题" placeholder="输入问题，按回车发送"
+          aria-description="最多 500 字，按 Shift 加回车换行，按回车发送。"></textarea>
+        <button class="primary" id="qaBtn" type="submit" data-icon="qa">发送</button>
+      </form>
     </div>
-    <div class="panel questions"><img src="/static/photos/perform.jpg" alt="英歌舞鼓手">
-      <h3>大家常问</h3><div id="qaExamples"></div>
+    <div class="panel questions">
+      <img class="qa-banner" src="/static/photos/perform.jpg" alt="巡游中的英歌舞鼓手" loading="lazy">
+      <div class="titleline"><h2>大家常问</h2><small id="qaCount"></small></div>
+      <div id="qaExamples"></div>
+      <div class="qa-bottom" role="group" aria-label="常问问题分页">
+        <button id="qaPrev" aria-controls="qaExamples" data-icon="next">上一页</button>
+        <span id="qaPage" role="status"></span>
+        <button id="qaNext" aria-controls="qaExamples" data-icon="next">下一页</button>
+      </div>
     </div>
   </section>
   <section class="panel exhibit" id="tab-craft" hidden>
