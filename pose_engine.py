@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+import threading
 from collections import defaultdict
 from pathlib import Path
 
@@ -12,15 +13,12 @@ import numpy as np
 import torch
 from ultralytics import YOLO
 
+from person_reid import AppearanceEncoder, PersonTracker
+from subject_detection import SubjectDetector
 from standard_actions import ACTION_BY_ID, CORRECTION_BANK, SCORE_DIMS, STANDARD_SEQUENCE
 
 ROOT = Path(__file__).resolve().parent
-MODEL_CANDIDATES = [
-    ROOT / "models" / "yolo11s-pose.pt",
-    ROOT / "models" / "yolo11n-pose.pt",
-    ROOT / "yolo11s-pose.pt",
-    ROOT / "yolo11n-pose.pt",
-]
+POSE_MODEL = ROOT / "models" / "yolo26l-pose.pt"
 
 SKELETON = [
     (5, 6), (5, 7), (7, 9), (6, 8), (8, 10),
@@ -210,66 +208,28 @@ def corrections_for(feat, matched):
     return tips
 
 
-class SimpleTracker:
-    """轻量 IoU 跟踪，避免额外依赖 lap。"""
-
-    def __init__(self, iou_thr=0.25, max_miss=12):
-        self.iou_thr = iou_thr
-        self.max_miss = max_miss
-        self.next_id = 1
-        self.tracks = {}
-
-    @staticmethod
-    def iou(a, b):
-        x1, y1 = max(a[0], b[0]), max(a[1], b[1])
-        x2, y2 = min(a[2], b[2]), min(a[3], b[3])
-        inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
-        area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
-        area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
-        union = area_a + area_b - inter
-        return inter / union if union > 0 else 0.0
-
-    def update(self, boxes):
-        assigned = {}
-        used_tracks, used_dets = set(), set()
-        pairs = []
-        for tid, tr in self.tracks.items():
-            for i, box in enumerate(boxes):
-                pairs.append((self.iou(tr["box"], box), tid, i))
-        pairs.sort(reverse=True)
-        for iou, tid, i in pairs:
-            if iou < self.iou_thr or tid in used_tracks or i in used_dets:
-                continue
-            used_tracks.add(tid)
-            used_dets.add(i)
-            assigned[i] = tid
-            self.tracks[tid]["box"] = boxes[i]
-            self.tracks[tid]["miss"] = 0
-        for i, box in enumerate(boxes):
-            if i in assigned:
-                continue
-            tid = self.next_id
-            self.next_id += 1
-            self.tracks[tid] = {"box": box, "miss": 0}
-            assigned[i] = tid
-        for tid in list(self.tracks):
-            if tid not in used_tracks and tid not in assigned.values():
-                self.tracks[tid]["miss"] += 1
-                if self.tracks[tid]["miss"] > self.max_miss:
-                    del self.tracks[tid]
-        return assigned
-
-
-
 class PoseAnalyzer:
     def __init__(self):
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        model_path = next((p for p in MODEL_CANDIDATES if p.exists() and p.stat().st_size > 1_000_000), None)
-        self.model_name = str(model_path) if model_path else "yolo11n-pose.pt"
+        self.device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+        if not POSE_MODEL.is_file():
+            raise FileNotFoundError(f"缺少姿态模型 {POSE_MODEL.name}")
+        self.model_name = str(POSE_MODEL)
+        self.image_size = 640 if self.device == "cpu" else 896
         self.model = YOLO(self.model_name)
         self.model.to(self.device)
+        self.reid = AppearanceEncoder()
+        # Metal 同时从两个线程提交模型可能发生命令缓冲区冲突，分类模型放在 CPU 并行。
+        self.subjects = SubjectDetector("cpu" if self.device == "mps" else self.device)
+        self.frame_lock = threading.Lock()
+
+    def warmup(self):
+        """启动时用空白图初始化常用画幅的运行算子，不读取任何练习视频。"""
+        for h, w in ((360, 640), (640, 360), (480, 640)):
+            self.detect_frame(np.zeros((h, w, 3), np.uint8), PersonTracker())
+        self.reid.encode(np.zeros((256, 128, 3), np.uint8), [[0, 0, 128, 256]])
 
     def analyze_video(self, video_path, sample_fps=8.0, max_seconds=None, progress_cb=None):
+        """供回归测试和独立评估使用，网页不通过此方法分析文件。"""
         cap = cv2.VideoCapture(str(video_path))
         if not cap.isOpened():
             raise RuntimeError(f"无法打开视频: {video_path}")
@@ -281,34 +241,35 @@ class PoseAnalyzer:
         if max_seconds:
             duration = min(duration, max_seconds)
         step = max(int(round(src_fps / sample_fps)), 1)
-        tracker = SimpleTracker()
+        tracker = PersonTracker()
         frames = []
         person_hist = defaultdict(list)
         idx = 0
         sampled = 0
-        expect = max(int(duration * sample_fps), 1)
+        expect = max(math.ceil(duration * src_fps / step), 1)
 
-        while True:
-            ok, frame = cap.read()
-            if not ok:
-                break
-            t = idx / src_fps
-            if max_seconds and t > max_seconds:
-                break
-            if idx % step != 0:
+        try:
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                t = idx / src_fps
+                if max_seconds and t > max_seconds:
+                    break
+                if idx % step != 0:
+                    idx += 1
+                    continue
+                people = self.detect_frame(frame, tracker)
+                for item in people:
+                    person_hist[int(item["id"])].append({"t": t, **item})
+                frames.append({"t": round(t, 3), "people": people})
+                sampled += 1
                 idx += 1
-                continue
-            people = self.detect_frame(frame, tracker)
-            for item in people:
-                person_hist[int(item["id"])].append({"t": t, **item})
-            frames.append({"t": round(t, 3), "people": people})
-            sampled += 1
-            idx += 1
-            if progress_cb and sampled % 3 == 0:
-                progress_cb(min(sampled / expect, 0.99), f"已分析 {sampled} 帧")
-
-        cap.release()
-        summary = self._summarize(person_hist, duration)
+                if progress_cb and (sampled == 1 or sampled % 3 == 0):
+                    progress_cb(min(sampled / expect, 0.99), f"已分析 {sampled} 帧")
+        finally:
+            cap.release()
+        summary = self._summarize(person_hist, duration, frame_count=sampled)
         if progress_cb:
             progress_cb(1.0, "分析完成")
         return {
@@ -329,16 +290,22 @@ class PoseAnalyzer:
         }
 
     def detect_frame(self, frame, tracker, min_ratio=0.07):
+        # 只在模型处理单帧时互斥，摄像头和其他视频不必排队等待整片结束。
+        with self.frame_lock:
+            return self._detect_frame(frame, tracker, min_ratio)
+
+    def _detect_frame(self, frame, tracker, min_ratio):
         height = frame.shape[0]
+        subjects = self.subjects.start(frame)
+        pending = self.reid.start(frame, tracker)
         results = self.model.predict(
             frame,
             verbose=False,
             device=self.device,
             conf=0.28,
-            imgsz=768,
+            imgsz=self.image_size,
         )
         people = []
-        boxes = []
         parsed = []
         if results:
             r0 = results[0]
@@ -352,140 +319,163 @@ class PoseAnalyzer:
                     bh = float(box[3] - box[1])
                     if bh < height * min_ratio:
                         continue
-                    boxes.append(box.tolist())
-                    parsed.append((box, kp, float(conf)))
-        id_map = tracker.update(boxes)
-        for i, (box, kp, conf) in enumerate(parsed):
-            pid = id_map.get(i, i + 1)
+                    parsed.append((box.tolist(), kp, float(conf)))
+        previous_robots = [track["box"] for track in tracker.tracks.values()
+                           if track["kind"] == "robot" and track["miss"] <= 1]
+        parsed = self.subjects.merge(frame, parsed, subjects.result(), min_ratio, previous_robots)
+        boxes = [row[0] for row in parsed]
+        features = self.reid.finish(frame, boxes, pending)
+        id_map = tracker.update(boxes, features, [row[3] for row in parsed])
+        for i, (box, kp, conf, _) in enumerate(parsed):
+            if i not in id_map:
+                continue
+            pid = id_map[i]
+            track = tracker.tracks[pid]
             feat = extract_features(kp)
+            if track["kind"] == "robot" and np.count_nonzero(kp[5:, 2] >= .25) < 8:
+                feat = None
             matched = match_action(feat) if feat else {
                 "id": "other", "name": "未完整识别", "score": 0.2, "detail": {}
             }
             tips = corrections_for(feat, matched) if feat else ["关键点不完整，建议全身入镜、减少遮挡。"]
             people.append({
                 "id": int(pid),
+                "kind": track["kind"],
+                "number": track["number"],
                 "box": [round(float(x), 1) for x in box],
                 "conf": round(conf, 3),
                 "kpts": [[round(float(p[0]), 1), round(float(p[1]), 1), round(float(p[2]), 3)] for p in kp],
                 "action_id": matched["id"],
                 "action": matched["name"],
-                "pose_score": round(float(matched["score"]) * 100, 1),
+                "pose_score": round(float(matched["score"]) * 100, 1) if feat else None,
                 "tips": tips,
                 "feat": {k: round(float(v), 3) for k, v in (feat or {}).items() if isinstance(v, (int, float, np.floating))},
             })
         return people
 
-    def summarize_live(self, person_hist, duration):
-        return self._summarize(person_hist, duration, min_frames=3, live=True)
+    def summarize_live(self, person_hist, duration, frame_count=None):
+        return self._summarize(person_hist, duration, min_frames=3, live=True, frame_count=frame_count)
 
-    def _summarize(self, person_hist, duration, min_frames=8, live=False):
-        people = []
-        for pid, hist in person_hist.items():
-            if len(hist) < min_frames:
-                continue
-            motion = self._motion_level(hist)
-            sit_ratio = self._sit_ratio(hist)
-            mean_h = float(np.mean([row["box"][3] - row["box"][1] for row in hist]))
-            if live:
-                role = "表演者" if sit_ratio < 0.55 and mean_h > 80 else "观众/陪练"
-            else:
-                role = "表演者" if motion >= 0.05 and sit_ratio < 0.42 and mean_h > 80 else "观众/陪练"
-            dims = self._dimension_scores(hist, role)
-            overall = round(
-                0.34 * dims["pose"]
-                + 0.18 * dims["upper"]
-                + 0.16 * dims["lower"]
-                + 0.12 * dims["coord"]
-                + 0.12 * dims["complete"]
-                + 0.08 * dims["stable"],
-                1,
-            )
-            action_count = defaultdict(int)
-            tips, keep_tips = [], []
-            for row in hist:
-                action_count[row["action"]] += 1
-                for tip in row["tips"]:
-                    bucket = keep_tips if tip.startswith("当前接近") else tips
-                    if tip not in bucket:
-                        bucket.append(tip)
-            tips = (tips + keep_tips)[:4]
-            top_actions = sorted(action_count.items(), key=lambda kv: kv[1], reverse=True)[:4]
-            coverage = len([k for k, v in action_count.items() if k != "过渡动作" and k != "未完整识别"])
-            people.append({
-                "id": pid,
-                "role": role,
-                "frames": len(hist),
-                "visible_ratio": round(len(hist) / max(duration * 8.0, 1), 3),
-                "motion": round(motion, 4),
-                "score": overall if role == "表演者" else round(overall * 0.72, 1),
-                "dims": {k: round(v, 1) for k, v in dims.items()},
-                "dim_labels": {key: label for key, label in SCORE_DIMS},
-                "top_actions": [{"name": n, "count": c} for n, c in top_actions],
-                "coverage": coverage,
-                "tips": tips[:4] if role == "表演者" else ["该目标动作幅度较小或长时间坐姿，系统将其标为观众/陪练，评分仅供参考。"],
-                "timeline": [
-                    {"t": round(row["t"], 2), "action": row["action"], "score": row["pose_score"]}
-                    for row in hist[:: max(len(hist) // 24, 1)]
-                ],
-            })
-        people.sort(key=lambda p: (0 if p["role"] == "表演者" else 1, -p["frames"], -p["score"]))
-        return people[:12]
+    def _summarize(self, person_hist, duration, min_frames=8, live=False, frame_count=None):
+        # 离线评估与实时入口使用相同评分规则。网页只走逐帧的 PracticeScores。
+        scores = PracticeScores(min_frames, live)
+        for pid, rows in person_hist.items():
+            for row in rows:
+                scores.add(row)
+        result = scores.summary(frame_count)
+        for subject in result:
+            rows = [row for row in person_hist[subject["id"]] if row["pose_score"] is not None]
+            subject["timeline"] = [
+                {"t": round(row["t"], 2), "action": row["action"], "score": row["pose_score"]}
+                for row in rows[::max(len(rows) // 24, 1)]
+            ]
+        return result
 
-    @staticmethod
-    def _motion_level(hist):
-        vals = []
-        prev = None
-        for row in hist:
-            feat = row.get("feat") or {}
-            cur = (feat.get("lw_h", 0.0), feat.get("rw_h", 0.0), feat.get("arm_span", 0.0))
-            if prev is not None:
-                vals.append(abs(cur[0] - prev[0]) + abs(cur[1] - prev[1]) + 0.5 * abs(cur[2] - prev[2]))
-            prev = cur
-        return float(np.mean(vals)) if vals else 0.0
 
-    @staticmethod
-    def _sit_ratio(hist):
-        hits = 0
-        for row in hist:
-            feat = row.get("feat") or {}
-            if feat.get("leg_len", 1.4) < 0.95 and feat.get("min_knee", 170) < 110:
-                hits += 1
-        return hits / max(len(hist), 1)
+class PracticeScores:
+    """一次练习的在线统计。只更新本帧的增量，不保留视频或历史骨架。"""
 
-    @staticmethod
-    def _dimension_scores(hist, role):
-        pose_scores = [row["pose_score"] for row in hist]
-        upper, lower, coord, stable = [], [], [], []
-        seen = set()
-        prev_box = None
-        jitter = []
-        for row in hist:
-            feat = row.get("feat") or {}
-            seen.add(row["action_id"])
-            upper.append(min(100.0, 55 + 45 * (1.0 - min(abs(feat.get("lw_h", 0)) + abs(feat.get("rw_h", 0)), 2.2) / 4)))
-            # Prefer matched pose score for upper/lower
-            detail_score = row["pose_score"]
-            upper[-1] = 0.45 * upper[-1] + 0.55 * detail_score
-            stance = feat.get("stance", 0.6)
-            knee = feat.get("min_knee", 170)
-            lower.append(float(np.clip(100 - abs(stance - 0.85) * 28 - max(0, 95 - knee) * 0.15, 35, 98)))
-            coord.append(float(np.clip(100 - feat.get("sym_h", 0.3) * 55, 30, 98)))
-            if row["action_id"] in ("liao_you", "liao_zuo"):
-                coord[-1] = float(np.clip(50 + feat.get("arm_diff", 0) * 40, 35, 98))
-            if prev_box is not None:
-                jitter.append(_dist(((prev_box[0] + prev_box[2]) / 2, (prev_box[1] + prev_box[3]) / 2),
-                                    ((row["box"][0] + row["box"][2]) / 2, (row["box"][1] + row["box"][3]) / 2)))
-            prev_box = row["box"]
-        complete = min(100.0, 38 + 8.5 * len([x for x in seen if x not in ("other",)]))
-        mean_jitter = float(np.mean(jitter)) if jitter else 8.0
-        stable_score = float(np.clip(100 - mean_jitter * 0.35, 40, 98))
-        if role != "表演者":
-            complete *= 0.8
+    def __init__(self, min_frames=3, live=True):
+        self.min_frames = min_frames
+        self.live = live
+        self.records = {}
+
+    def add(self, row):
+        pid = row["id"]
+        if pid not in self.records:
+            self.records[pid] = SubjectScore(row)
+        self.records[pid].add(row)
+
+    def discontinuity(self):
+        for subject in self.records.values():
+            subject.previous = None
+
+    def summary(self, frame_count):
+        rows = [subject.summary(self.min_frames, self.live, frame_count)
+                for subject in self.records.values() if subject.frames >= self.min_frames]
+        return sorted(rows, key=lambda p: (p["kind"], p["role"] != "表演者", p["number"]))
+
+
+class SubjectScore:
+    def __init__(self, row):
+        self.identity = {k: row[k] for k in ("id", "kind", "number")}
+        self.frames = self.valid = self.recognized = self.pairs = 0
+        self.sitting = self.height = self.motion = self.jitter = self.robot_sum = 0.
+        self.totals = dict(pose=0., upper=0., lower=0., coord=0.)
+        self.actions = defaultdict(int)
+        self.seen = set()
+        self.tips, self.keep_tips = [], []
+        self.previous = None
+
+    def add(self, row):
+        self.frames += 1
+        score = row["pose_score"]
+        if score is None:
+            return
+        self.valid += 1
+        feat, action = row.get("feat") or {}, row["action_id"]
+        x, y, r, b = row["box"]
+        self.height += b - y
+        knee = feat.get("min_knee", 170)
+        self.sitting += feat.get("leg_len", 1.4) < .95 and knee < 110
+        if action != "other":
+            self.seen.add(action)
+            self.recognized += 1
+            self.robot_sum += score
+        self.actions[row["action"]] += 1
+        for tip in row["tips"]:
+            bucket = self.keep_tips if tip.startswith("当前接近") else self.tips
+            if len(bucket) < 4 and tip not in bucket:
+                bucket.append(tip)
+
+        left, right, span = (feat.get(key, 0.) for key in ("lw_h", "rw_h", "arm_span"))
+        center = ((x+r)/2, (y+b)/2)
+        if self.previous is not None:
+            old_center, old_left, old_right, old_span = self.previous
+            self.pairs += 1
+            self.jitter += _dist(old_center, center)
+            self.motion += abs(left-old_left) + abs(right-old_right) + .5*abs(span-old_span)
+        self.previous = center, left, right, span
+
+        upper = 55 + 45 * (1 - min(abs(left) + abs(right), 2.2) / 4)
+        lower = 100 - abs(feat.get("stance", .6) - .85) * 28 - max(0, 95-knee)*.15
+        coord = 100 - feat.get("sym_h", .3) * 55
+        if action in ("liao_you", "liao_zuo"):
+            coord = 50 + feat.get("arm_diff", 0) * 40
+        self.totals["pose"] += score
+        self.totals["upper"] += .45 * upper + .55 * score
+        self.totals["lower"] += max(35, min(98, lower))
+        self.totals["coord"] += max(30 if action not in ("liao_you", "liao_zuo") else 35, min(98, coord))
+
+    def summary(self, minimum, live, frame_count):
+        if self.valid < minimum:
+            return {**self.identity, "frames": self.frames, "role": "待补帧", "score": None,
+                    "tips": ["有效关节帧不足，请保持全身入镜并减少遮挡。"]}
+        motion = self.motion / max(self.pairs, 1)
+        performer = (self.height / self.valid > 80 and self.sitting / self.valid < (.55 if live else .42)
+                     and (live or motion >= .05))
+        role = "表演者" if performer else "观众/陪练"
+        dims = {key: value/self.valid for key, value in self.totals.items()}
+        dims["complete"] = min(100., 38 + 8.5*len(self.seen)) * (1 if performer else .8)
+        jitter = self.jitter / self.pairs if self.pairs else 8.
+        dims["stable"] = min(98., max(40., 100 - jitter*.35))
+        overall = round(.34*dims["pose"] + .18*dims["upper"] + .16*dims["lower"]
+                        + .12*dims["coord"] + .12*dims["complete"] + .08*dims["stable"], 1)
+        tips = (self.tips + self.keep_tips)[:4] if performer else ["动作幅度较小或长时间坐姿，当前评分仅供参考。"]
+        robot_score = round(self.robot_sum/self.recognized, 1) if self.recognized >= minimum else None
+        robot_tips = ["按可见关节与英歌舞动作模板的相似度计分，仅供动作对照。"
+                      if robot_score is not None else "可识别的标准动作帧不足，暂不评分。"]
+        profiles = {
+            "human": {"role": role, "score": overall if performer else round(overall*.72, 1),
+                      "tips": tips, "dim_labels": dict(SCORE_DIMS),
+                      "dims": {key: round(value, 1) for key, value in dims.items()}},
+            "robot": {"role": "动作相似度", "score": robot_score, "tips": robot_tips,
+                      "dim_labels": {}, "dims": {}},
+        }
+        top = sorted(self.actions.items(), key=lambda kv: -kv[1])[:4]
         return {
-            "upper": float(np.mean(upper) if upper else 50),
-            "lower": float(np.mean(lower) if lower else 50),
-            "coord": float(np.mean(coord) if coord else 50),
-            "complete": complete,
-            "stable": stable_score,
-            "pose": float(np.mean(pose_scores) if pose_scores else 50),
+            **self.identity, **profiles[self.identity["kind"]], "profiles": profiles, "frames": self.frames,
+            "visible_ratio": round(self.frames / max(frame_count or self.frames, 1), 3),
+            "motion": round(motion, 4), "coverage": len(self.seen),
+            "top_actions": [{"name": name, "count": count} for name, count in top],
         }

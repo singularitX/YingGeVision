@@ -2,16 +2,17 @@
 const video=$('video'), canvas=$('overlay'), ctx=canvas.getContext('2d');
 const bones=[[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16],[0,5],[0,6]];
 const capture=document.createElement('canvas');
-let meta, current, teacher, result, selected, action, session, request, animation, counter;
+let meta, current, teacher, result, selected, action, session, request;
 let activeKey='', drawn, usingCover=false, pinnedStep=false;
 const stories=new Map();
+let shownRow,shownKind,skeletonIds=null;
+const cameraOn=()=>session?.source==='camera';
+const videoOn=()=>session?.source==='video';
 const clock=t=>[Math.floor(t/60),Math.floor(t%60)].map(x=>String(x).padStart(2,'0')).join(':');
 const pad=n=>String(n).padStart(2,'0');
-function status(text,style='',progress=null){
+function status(text,style=''){
   $('status').className='dot '+style;
   $('status').textContent=text;
-  $('bar').hidden=progress===null;
-  if(progress!==null) $('bar').value=progress;
 }
 // 手绘九式索引。坐标只供图标使用，视频骨架全部取自识别帧。
 const poses=[
@@ -75,18 +76,26 @@ function cover(on){
   $('centerPlay').hidden=!on;
 }
 function enable(){
-  for(const id of ['runBtn','forceBtn']) $(id).disabled=!!request||!!session||!current;
+  $('runBtn').hidden=videoOn();
+  $('runBtn').disabled=!!request||!!session||!current;
+  $('stopAnalysis').hidden=!videoOn();
+  $('stopAnalysis').disabled=!!session?.closing;
   $('importBtn').disabled=!meta||!!request||!!session;
   $('videoSelect').disabled=!meta||!!request||!!session;
-  $('camBtn').disabled=!meta||!!request||!!session?.closing;
+  $('camBtn').disabled=!meta||!!request||videoOn()||!!session?.closing;
   $('seqList').querySelectorAll('button').forEach(b=>b.disabled=!!request||!!session||!teacher);
 }
-function clearFeedback(message='点击「开始动作分析」，查看每个人的评分与纠正建议。'){
-  cancelAnimationFrame(counter);
+function clearFeedback(message='点击「开始实时分析」，查看每个人的评分与纠正建议。'){
+  shownRow=null;
+  $('peopleCount').hidden=true;
+  $('historyBtn').hidden=true;
+  $('skeletonScope').hidden=true;
+  $('kindControl').hidden=true;
   $('peopleList').replaceChildren();
   $('scoreDetail').textContent=message;
 }
 function loadVideo(item){
+  skeletonIds=null;
   current=item;
   pinnedStep=false;
   result=null; selected=null;
@@ -100,7 +109,7 @@ function loadVideo(item){
   clearFeedback();
   viewScores(false);
   showAction(meta.standards[0]);
-  status('视频已载入，可开始分析','ok');
+  status('就绪 · 可从当前位置实时分析','ok');
   enable(); draw(true);
 }
 $('videoSelect').onchange=()=>loadVideo(meta.videos.find(v=>v.id===$('videoSelect').value));
@@ -119,13 +128,13 @@ $('seqList').onclick=e=>{
     $('stage').scrollIntoView({block:'start',behavior:reduced.matches?'instant':'smooth'});
 };
 function toggleVideo(){
-  if(session||!current) return;
+  if(cameraOn()||!current) return;
   cover(false);
   if(video.paused) video.play().catch(e=>{if(e.name!=='AbortError') status('无法播放，请检查视频格式。','error')});
   else video.pause();
 }
 function updateClock(){
-  if(session) return;
+  if(cameraOn())return;
   const duration=Number.isFinite(video.duration)?video.duration:0;
   $('elapsed').textContent=clock(video.currentTime);
   $('duration').textContent=duration?clock(duration):'--:--';
@@ -138,17 +147,12 @@ function transport(){
   $('playBtn').innerHTML=icon(playing?'pause':'play');
   $('playBtn').setAttribute('aria-label',playing?'暂停':'播放');
   $('centerPlay').hidden=playing||!!session||!usingCover;
-  cancelAnimationFrame(animation);
-  if(playing){
-    pinnedStep=false;
-    cover(false);
-    if(!session && result) animation=requestAnimationFrame(paint);
+  if(playing){pinnedStep=false;cover(false)}
+  if(videoOn()&&!session.closing){
+    if(playing)scheduleFrame(session);
+    else cancelFrame(session);
+    liveStatus(session);
   }
-}
-function paint(){
-  if(video.paused || session || !result) return;
-  draw();
-  animation=requestAnimationFrame(paint);
 }
 function sound(){
   const off=video.muted||!video.volume;
@@ -158,11 +162,37 @@ function sound(){
 }
 video.controls=false;
 video.onclick=$('centerPlay').onclick=$('playBtn').onclick=toggleVideo;
-video.onplay=video.onpause=transport;
+video.onplay=()=>{
+  if(!session&&result){resetView();status('普通播放 · 实时推理未开启','ok')}
+  transport();
+};
+video.onpause=transport;
+video.onended=()=>{if(videoOn())stopSession(session)};
+video.onseeking=()=>{
+  if(cameraOn())return;
+  if(videoOn()){
+    session.generation++;
+    session.seek=true;
+    session.lastTime=null;
+    session.still=false;
+    cancelFrame(session);
+  }
+  if(result)resetView(videoOn()?'正在定位新画面…':undefined);
+  if(!session&&!pinnedStep)status('就绪 · 可从当前位置实时分析','ok');
+};
 video.ontimeupdate=updateClock;
 video.onloadedmetadata=()=>{updateClock();draw(true)};
-video.onseeked=()=>draw(true);
-video.onerror=()=>{if(!session){cover(false);status('播放失败，请检查视频编码或更换视频。','error')}};
+video.onseeked=()=>{
+  if(!videoOn()||session.closing)return;
+  // 暂停后手动定位只识别该画面一次，不重复发送静止帧。
+  if(video.paused){session.still=true;sendFrame(session,video.currentTime)}
+  else scheduleFrame(session);
+};
+video.onerror=()=>{
+  if(cameraOn())return;
+  if(videoOn())stopSession(session,false,'播放失败，请检查视频编码或更换视频。');
+  else status('播放失败，请检查视频编码或更换视频。','error');
+};
 $('seek').oninput=()=>{pinnedStep=false;cover(false);video.currentTime=Number($('seek').value)};
 $('sound').onclick=()=>{if(!video.volume) video.volume=1;else video.muted=!video.muted};
 $('volume').oninput=()=>{video.muted=false;video.volume=Number($('volume').value)};
@@ -178,18 +208,19 @@ $('full').onclick=async()=>{
 };
 document.onfullscreenchange=()=>$('full').setAttribute('aria-label',document.fullscreenElement?'退出全屏':'全屏');
 new ResizeObserver(()=>draw(true)).observe(video);
-function nearestFrame(time){
-  const frames=result.frames;
-  let l=0,r=frames.length-1;
-  while(l<r){
-    const mid=(l+r)>>1;
-    if(frames[mid].t<time) l=mid+1;else r=mid;
-  }
-  if(l && time-frames[l-1].t<=frames[l].t-time) return frames[l-1];
-  return frames[l];
+// 校正只影响本次结果的类别、标注及所用评分规则，保留原始轨迹。
+function kindOf(p){return result.overrides?.[p.id]||p.kind}
+function labelOf(p){
+  const kind=kindOf(p);
+  const number=kind===p.kind?pad(p.number):'M'+pad(p.id);
+  return (kind==='robot'?'机器人 ':'真人 ')+number;
 }
-function draw(force=false){
-  const frame=result && !usingCover && (Array.isArray(result.frames)?nearestFrame(video.currentTime):result);
+function counts(rows){
+  const robots=rows.filter(p=>kindOf(p)==='robot').length;
+  return '真人 '+(rows.length-robots)+' · 机器人 '+robots;
+}
+function draw(force=false,animate=false){
+  const frame=!usingCover&&result;
   if(!force && frame===drawn) return;
   drawn=frame;
   const {width:w,height:h}=video.getBoundingClientRect();
@@ -198,9 +229,23 @@ function draw(force=false){
   if(canvas.height!==Math.round(h*dpr)) canvas.height=Math.round(h*dpr);
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,w,h);
+  if(result)renderFeedback(frame,animate);
   if(!frame || !video.videoWidth || !result.width || !result.height) return;
   const focus=frame.people.find(p=>p.id===selected)||(!selected && frame.people[0]);
-  if(focus && !pinnedStep) showAction(meta.standards.find(s=>s.id===focus.action_id));
+  const standard=focus&&meta.standards.find(s=>s.id===focus.action_id);
+  if(!pinnedStep){
+    if(standard)showAction(standard);
+    else if(action)$('phase').textContent='示范参考 · '+clock(action.teach_time);
+    if(standard)$('phase').textContent=standard.phase+' · '+clock(standard.teach_time);
+  }
+  const presence=$('scoreDetail').querySelector('.presence');
+  if(presence){
+    if(!focus)presence.textContent='当前画面未检测到该目标，以下为累计记录。';
+    else{
+      const score=focus.pose_score!=null&&focus.action_id!=='other'?' · 匹配 '+focus.pose_score+' 分':'';
+      presence.textContent='当前 · '+focus.action+score;
+    }
+  }
   if($('boneBtn').getAttribute('aria-pressed')!=='true') return;
   // 使用 video 的固有比例定位内容框，再把检测帧坐标投影到内容框。
   const scale=Math.min(w/video.videoWidth,h/video.videoHeight);
@@ -208,77 +253,157 @@ function draw(force=false){
   const sx=vw/result.width,sy=vh/result.height;
   ctx.save();ctx.translate((w-vw)/2,(h-vh)/2);
   ctx.beginPath();ctx.rect(0,0,vw,vh);ctx.clip();
-  for(const person of [...frame.people].sort((a,b)=>Number(a===focus)-Number(b===focus))){
-    const active=person===focus;
-    ctx.globalAlpha=active?1:focus?0.42:0.82;
-    ctx.lineCap='round';
-    ctx.beginPath();
+  const labels=[];
+  const visible=frame.people.filter(p=>!skeletonIds||skeletonIds.has(p.id));
+  for(const person of visible.sort((a,b)=>Number(b===focus)-Number(a===focus))){
+    const active=person===focus, robot=kindOf(person)==='robot';
+    const ink=robot?'#075e87':'#a82d1c', accent=robot?'#67e5ff':'#ffb56b';
+    ctx.globalAlpha=active?1:.87;
+    ctx.lineCap='round';ctx.beginPath();
     for(const [a,b] of bones){
       const p=person.kpts[a],q=person.kpts[b];
       if(!p||!q||p[2]<.25||q[2]<.25)continue;
       ctx.moveTo(p[0]*sx,p[1]*sy);ctx.lineTo(q[0]*sx,q[1]*sy);
     }
-    ctx.strokeStyle='#121c23bc';ctx.lineWidth=active?5.5:3.5;ctx.stroke();
-    ctx.strokeStyle=active?'#ffe56a':'#62edeb';ctx.lineWidth=active?3:2;ctx.stroke();
-    ctx.fillStyle=active?'#f33f27':'#107c87';ctx.strokeStyle='#fff';ctx.lineWidth=1;
-    for(const [x,y,c] of person.kpts){
-      if(c<.25) continue;
-      ctx.beginPath();ctx.arc(x*sx,y*sy,active?3.4:2.1,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.strokeStyle='#121c23bd';ctx.lineWidth=active?4.6:3.2;ctx.stroke();
+    ctx.strokeStyle=accent;ctx.lineWidth=active?2.8:1.8;ctx.stroke();
+    ctx.fillStyle=ink;ctx.strokeStyle='#fff';ctx.lineWidth=1;
+    for(const [i,[x,y,c]] of person.kpts.entries()){
+      if(i>0&&i<5)continue;
+      if(c<.25)continue;
+      const r=active?3:2;
+      ctx.beginPath();
+      if(robot)ctx.rect(x*sx-r,y*sy-r,2*r,2*r);
+      else ctx.arc(x*sx,y*sy,r,0,Math.PI*2);
+      ctx.fill();ctx.stroke();
     }
-    const label=active?person.id+'号 '+person.action+' '+person.pose_score:person.id+'号';
-    ctx.font='bold 12px Microsoft YaHei';
-    const width=ctx.measureText(label).width+12;
-    const x=Math.max(0,Math.min(person.box[0]*sx,vw-width)), y=Math.max(person.box[1]*sy-24,0);
-    ctx.fillStyle=active?'#9d2417':'#17191c';ctx.fillRect(x,y,width,21);
-    ctx.fillStyle='white';ctx.fillText(label,x+6,y+15);
+    ctx.font='600 12px "PingFang SC","Microsoft YaHei",sans-serif';
+    const text=visible.length>3&&!active?labelOf(person).split(" ")[1]:labelOf(person),width=Math.ceil(ctx.measureText(text).width)+18;
+    const x=Math.max(0,Math.min((person.box[0]+person.box[2])*sx/2-width/2,vw-width));
+    const top=Math.max(2,person.box[1]*sy-27);
+    const y=[0,-25,25,-50,50].map(d=>top+d).find(y=>y>=0&&y+22<=vh&&
+      labels.every(l=>x+width+2<l.x||x>l.x+l.width+2||Math.abs(y-l.y)>23));
+    if(y!==undefined)labels.push({x,y,width,ink,robot,text,active});
+  }
+  ctx.globalAlpha=1;
+  for(const {x,y,width,ink,robot,text,active} of labels){
+    ctx.beginPath();ctx.roundRect(x,y,width,22,robot?4:11);
+    ctx.fillStyle=ink;ctx.fill();
+    if(active){ctx.strokeStyle='white';ctx.lineWidth=1.5;ctx.stroke()}
+    ctx.fillStyle='white';ctx.fillText(text,x+9,y+15);
   }
   ctx.restore();
 }
 
-function renderFeedback(animate=false){
-  const people=result.summary?.length?result.summary:result.people;
-  if(!people.length){
-    selected=null;
-    clearFeedback(session?'请后退至全身入镜。':'未检测到可评分人物，请选择全身入镜的视频。');
-    return;
+// 首次或当前目标离场时，优先关注画面中央、身体较完整的目标。
+function defaultSubject(people,visible){
+  const options=new Set(people.map(p=>p.id));
+  let best=people[0].id,rank=-1;
+  for(const row of visible){
+    if(!options.has(row.id))continue;
+    const [x,y,r,b]=row.box;
+    const centered=1-Math.abs((x+r)/(2*result.width)-.5);
+    const clipped=x<=1||r>=result.width-1||y<=1||b>=result.height-1;
+    const score=centered*(b-y)/result.height*row.conf*(clipped ? .5 : 1)+(skeletonIds?.has(row.id)?2:0);
+    if(score>rank){best=row.id;rank=score}
   }
-  if(!people.some(p=>p.id===selected)) selected=people[0].id;
-  const ids=people.map(p=>p.id).join(',');
+  return best;
+}
+
+function renderFeedback(frame,animate){
+  // 练习中默认只列当前目标。历史评分独立保留，不让离场者占据当前列表。
+  const history=result.summary;
+  const visible=frame?.people||[];
+  const summaries=new Map(history.map(p=>[p.id,p]));
+  const people=result.historyOpen?history:visible.map(p=>summaries.get(p.id)||p).sort((a,b)=>a.id-b.id);
+  if(!people.length){
+    clearFeedback(history.length?'当前画面未检测到目标，可查看累计记录。':
+      cameraOn()?'请让练习者或机器人全身入镜。':'当前画面未检测到目标。');
+  }
+  $('peopleCount').textContent='当前可见　'+counts(visible);
+  $('peopleCount').hidden=!frame;
+  const toggle=$('historyBtn');
+  toggle.hidden=!history.length||(!result.historyOpen&&history.length===visible.length&&visible.every(p=>summaries.has(p.id)));
+  toggle.textContent=result.historyOpen?'返回当前':'累计记录 '+history.length;
+  toggle.setAttribute('aria-pressed',String(!!result.historyOpen));
+  $('skeletonScope').hidden=!people.length&&!skeletonIds;
+  $('showAll').setAttribute('aria-pressed',String(!skeletonIds));
+  $('multiPick').setAttribute('aria-pressed',String(!!skeletonIds));
+  $('scopeLabel').textContent=skeletonIds?'已选 '+skeletonIds.size+' · 点编号选择':'骨架显示';
+  $('peopleList').classList.toggle('picking',!!skeletonIds);
+  if(!people.length)return;
+  if(!people.some(p=>p.id===selected))selected=defaultSubject(people,visible);
+  const ids=people.map(p=>p.id+labelOf(p)).join(',');
   if($('peopleList').dataset.ids!==ids||!$('peopleList').childElementCount){
     $('peopleList').dataset.ids=ids;
-    $('peopleList').innerHTML=people.map(p=>`<button data-id="${p.id}">${p.id} 号</button>`).join('');
+    $('peopleList').innerHTML=['human','robot'].map(kind=>{
+      const group=people.filter(p=>kindOf(p)===kind);
+      if(!group.length)return '';
+      return `<div class="subjectGroup" data-kind="${kind}">${group.map(p=>`<button data-id="${p.id}">${labelOf(p)}</button>`).join('')}</div>`;
+    }).join('');
   }
-  selectIn($('peopleList'),'button',$('peopleList').querySelector('[data-id="'+selected+'"]'));
-  const p=people.find(p=>p.id===selected);
+  for(const button of $('peopleList').querySelectorAll('button')){
+    const id=Number(button.dataset.id);
+    button.setAttribute('aria-pressed',String(skeletonIds?skeletonIds.has(id):id===selected));
+    button.setAttribute('aria-current',String(id===selected));
+  }
+  const raw=people.find(p=>p.id===selected),kind=kindOf(raw);
+  if(raw===shownRow&&kind===shownKind&&!animate)return;
+  shownRow=raw;shownKind=kind;
+  const p={...raw,...raw.profiles?.[kind]};
+  const instant=!summaries.has(p.id);
+  if(instant){
+    p.role=kind==='robot'?'当前动作':'当前姿态';
+    if(kind==='robot')p.tips=['积累足够的标准动作帧后显示动作相似度。'];
+  }
+  $('kindControl').hidden=false;
+  $('kindChoice').value=result.overrides?.[selected]||'auto';
+  $('scoreDetail').dataset.kind=kind;
   const dims=Object.entries(p.dim_labels||{}).map(([key,name])=>`<div class="meter">${name}<i><span style="width:${p.dims[key]}%"></span></i><b>${p.dims[key]}</b></div>`).join('');
   const actions=p.top_actions?.map(a=>a.name+' × '+a.count).join('、')||p.action;
-  const score=p.score??p.pose_score;
+  const score=p.score??(kind==='robot'?null:p.pose_score);
   $('scoreDetail').innerHTML=`<div class="${animate?'reveal':''}">
-    <div class="scoreHead"><b>${p.role||'实时识别'} · ${p.id} 号</b><div><strong class="score">${score}</strong><small>分</small></div></div>
+    <div class="scoreHead"><b>${labelOf(p)} · ${p.role||'识别中'}</b><div>${score==null?'<small>暂不评分</small>':`<strong class="score">${score}</strong><small>分</small>`}</div></div>
+    ${instant?'':'<p class="sub presence"></p>'}
     <p class="sub">${actions||'过渡动作为主'}</p>${dims}
-    <h3>纠正建议</h3><ul>${p.tips.map(t=>'<li>'+t+'</li>').join('')}</ul></div>`;
-  cancelAnimationFrame(counter);
-  if(animate&&!reduced.matches){
-    const el=$('scoreDetail').querySelector('.score'), start=performance.now();
-    function tick(t){
-      const ratio=Math.min(1,Math.max(0,(t-start)/420));
-      el.textContent=ratio===1?score:(score*(1-(1-ratio)**3)).toFixed(1);
-      if(ratio<1) counter=requestAnimationFrame(tick);
-    }
-    counter=requestAnimationFrame(tick);
-  }
+    <h3>${kind==='robot'?'评分说明':'纠正建议'}</h3><ul>${p.tips.map(t=>'<li>'+t+'</li>').join('')}</ul></div>`;
+
 }
+$('showAll').onclick=()=>{
+  skeletonIds=null;
+  $('boneBtn').setAttribute('aria-pressed','true');
+  draw(true);
+};
+$('multiPick').onclick=()=>{
+  if(!skeletonIds)skeletonIds=new Set(selected?[selected]:[]);
+  $('boneBtn').setAttribute('aria-pressed','true');
+  draw(true);
+};
+$('historyBtn').onclick=()=>{
+  if(!result)return;
+  result.historyOpen=!result.historyOpen;
+  if(session)session.historyOpen=result.historyOpen;
+  draw(true);
+};
+$('kindChoice').onchange=e=>{
+  if(!result||!selected)return;
+  result.overrides??={};
+  if(e.target.value==='auto')delete result.overrides[selected];
+  else result.overrides[selected]=e.target.value;
+  if(session)liveStatus(session);
+  draw(true);
+};
 $('peopleList').onclick=e=>{
   const btn=e.target.closest('[data-id]');
   if(!btn||!result) return;
   selected=Number(btn.dataset.id);
-  pinnedStep=false;
-  renderFeedback(true);
-  if(!session && !nearestFrame(video.currentTime)?.people.some(p=>p.id===selected)){
-    const first=result.frames.find(f=>f.people.some(p=>p.id===selected));
-    if(first) video.currentTime=first.t;
+  if(skeletonIds){
+    if(skeletonIds.has(selected))skeletonIds.delete(selected);
+    else skeletonIds.add(selected);
+    $('boneBtn').setAttribute('aria-pressed','true');
   }
-  draw(true);
+  pinnedStep=false;
+  draw(true,true);
 };
 async function task(work){
   if(request||session) return;
@@ -288,7 +413,7 @@ async function task(work){
   try{await work(controller.signal)}
   catch(e){if(!controller.signal.aborted) status(e.message,'error')}
   finally{
-    request=null;enable();$('runBtn').classList.remove('busy');
+    request=null;enable();
   }
 }
 $('importBtn').onclick=()=>$('file').click();
@@ -305,128 +430,171 @@ $('file').onchange=()=>{
     loadVideo(item);flash($('videoSelect'));
   });
 };
-function analyze(force){
-  if(!current)return;
-  task(async signal=>{
-    status('正在提交…','busy',0);
-    $('runBtn').classList.add('busy');
-    const resp=await post('/api/analyze',{video_id:current.id,sample_fps:6,force},signal);
-    let data=resp;
-    while(!resp.cached){
-      data=await api('/api/job/'+resp.job_id,{signal});
-      if(data.status==='done') break;
-      if(data.status!=='running') throw Error(data.error||'分析失败，请重试。');
-      status(data.message+' · '+Math.round(data.progress*100)+'%','busy',data.progress);
-      await new Promise(resolve=>setTimeout(resolve,550));
-    }
-    result=data.result;pinnedStep=false;cover(false);
-    const here=nearestFrame(video.currentTime);
-    selected=result.people.find(p=>here?.people.some(q=>p.id===q.id))?.id;
-    const dancers=result.people.filter(p=>p.role==='表演者').length;
-    status('分析完成 · 共 '+result.people.length+' 人，表演者 '+dancers+' 人','ok',1);
-    viewScores(true);renderFeedback(true);draw(true);transport();
+function resetView(message){
+  result=null;selected=null;
+  clearFeedback(message);
+  draw(true);
+}
+function newSession(source){
+  const s=session={
+    source,controller:new AbortController(),overrides:{},generation:0,frames:0,
+    lastTime:null,historyOpen:false,cover:usingCover,muted:video.muted,time:video.currentTime,
+  };
+  enable();
+  return s;
+}
+function liveStatus(s){
+  if(s!==session||s.closing||!s.id)return;
+  const paused=video.paused&&!cameraOn();
+  $('badge').hidden=false;
+  $('badge').classList.toggle('paused',paused);
+  $('badge').textContent=paused?'推理已暂停':'实时推理';
+  const latency=s.frames?' · '+Math.round(s.ms)+' ms/帧':'';
+  status((paused?'已暂停':'实时推理')+' · '+s.frames+' 帧'+latency,'ok');
+}
+async function openSession(s){
+  skeletonIds=null;
+  resetView('准备识别当前画面…');
+  pinnedStep=false;
+  cover(false);viewScores(true);
+  $('status').setAttribute('aria-live','off');
+  s.opening=post('/api/live/start',{source:s.source});
+  s.id=(await s.opening).session_id;
+  if(s.closing||session!==s)return;
+  liveStatus(s);
+  if(!video.paused||s.still)sendFrame(s,video.currentTime);
+  scheduleFrame(s);
+}
+function cancelFrame(s){
+  if(s.next==null)return;
+  if(video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(s.next);
+  else cancelAnimationFrame(s.next);
+  s.next=null;
+}
+// 只取浏览器正在呈现的帧。模型繁忙时丢弃过时画面，禁止排队、预读和重复推理。
+function scheduleFrame(s){
+  if(s!==session||s.closing||!s.id||s.next!=null||video.paused||video.seeking)return;
+  const tick=(_,info)=>{
+    s.next=null;
+    if(s!==session||s.closing||video.paused||video.seeking)return;
+    const stamp=info?.mediaTime??video.currentTime;
+    if(!s.pending && (s.lastTime===null||Math.abs(stamp-s.lastTime)>=.065))sendFrame(s,stamp);
+    scheduleFrame(s);
+  };
+  s.next=video.requestVideoFrameCallback?video.requestVideoFrameCallback(tick):requestAnimationFrame(tick);
+}
+function sendFrame(s,stamp){
+  if(s!==session||s.closing||!s.id||s.pending||video.seeking||!video.videoWidth||video.readyState<2)return;
+  const generation=s.generation;
+  s.still=false;
+  s.lastTime=stamp;
+  const active=()=>s===session&&!s.closing&&s.generation===generation;
+  s.pending=(async()=>{
+    const max=s.source==='camera'?1280:1920;
+    const scale=Math.min(1,max/Math.max(video.videoWidth,video.videoHeight));
+    const w=Math.round(video.videoWidth*scale),h=Math.round(video.videoHeight*scale);
+    if(capture.width!==w)capture.width=w;
+    if(capture.height!==h)capture.height=h;
+    capture.getContext('2d').drawImage(video,0,0,w,h);
+    const blob=await new Promise(resolve=>capture.toBlob(resolve,'image/jpeg',.94));
+    if(!active())return;
+    if(!blob)throw Error('无法读取当前画面。');
+    const headers={'X-Session-ID':s.id,'X-Frame-Time':String(stamp),'X-Seek':s.seek?'1':'0'};
+    const data=await api('/api/live/frame',{method:'POST',body:blob,headers,signal:s.controller.signal,cache:'no-store'});
+    if(!active())return;
+    s.seek=false;
+    s.frames=data.frames;s.ms=data.inference_ms;
+    result={...data,overrides:s.overrides,historyOpen:s.historyOpen};
+    draw(true);
+    liveStatus(s);
+  })().catch(e=>{
+    if(active())stopSession(s,false,'实时推理已停止，'+e.message);
+  }).finally(()=>{
+    s.pending=null;
+    if(s.still&&video.paused&&!s.closing)sendFrame(s,video.currentTime);
   });
 }
-$('runBtn').onclick=()=>analyze(false);
-$('forceBtn').onclick=()=>analyze(true);
-
-async function stopCamera(leaving=false){
-  const s=session;
-  if(!s||s.closing) return;
-  s.closing=true;enable();
-  clearTimeout(s.timer);
-  if(leaving) s.controller.abort();
-  s.stream?.getTracks().forEach(t=>t.stop());
-  if(s.stream){
-    video.pause();video.srcObject=null;
-    video.muted=s.muted;
-    $('transport').hidden=false;$('badge').hidden=true;
-    if(current){
-      video.src=current.url;
-      video.playbackRate=Number($('speed').value);
-      if(s.time) video.currentTime=s.time;
-    }
-    result=null;
-  }
-  $('camBtn').innerHTML=icon('camera')+'打开摄像头';
-  $('camBtn').classList.remove('on');
+async function stopSession(s,leaving=false,error=''){
+  if(!s||s.closing)return;
+  s.closing=true;cancelFrame(s);enable();
+  if(s.stream)s.stream.getTracks().forEach(t=>t.stop());
+  if(s.source==='video'||s.stream)video.pause();
+  if(leaving||error)s.controller.abort();
+  $('badge').hidden=true;
   $('status').removeAttribute('aria-live');
-  status('摄像头已关闭','ok');
   try{
-    // 先释放本机镜头，再等待当前请求结束，避免晚到的帧重启已停止的会话。
-    if(!leaving && s.pending){
-      const timeout=setTimeout(()=>s.controller.abort(),1800);
-      try{await s.pending.catch(()=>{})}finally{clearTimeout(timeout)}
+    if(s.opening){
+      const id=s.id||(await s.opening).session_id;
+      if(!leaving&&s.pending&&!error)await s.pending;
+      const data=await api('/api/live/stop',{method:'POST',headers:{'X-Session-ID':id},keepalive:true,signal:AbortSignal.timeout(5000)});
+      if(s.source==='video'&&!leaving){
+        if(result){
+          result.summary=data.people;
+          draw(true);
+        }
+        status('推理结束 · '+data.frames+' 帧 · 累计 '+counts(data.people),'ok');
+      }
     }
-    if(s.started) await api('/api/live/stop',{method:'POST',keepalive:true,signal:AbortSignal.timeout(5000)});
-  }catch{status('摄像头已关闭，本地服务未响应。','error')}
+  }catch(e){if(!error)error='已停止，本地服务未响应。'}
   finally{
-    s.controller.abort();
-    session=null;
-    if(s.stream){
-      result=s.result;selected=s.selected;pinnedStep=s.pinnedStep;
-      if(result) renderFeedback();else clearFeedback();
-      showAction(s.action,true);viewScores(s.scores);
+    s.controller.abort();session=null;
+    if(s.source==='camera'){
+      $('camBtn').innerHTML=icon('camera')+'打开摄像头';
+      $('camBtn').classList.remove('on');
+      if(s.stream){
+        video.srcObject=null;video.muted=s.muted;
+        $('transport').hidden=false;
+        if(current){
+          video.src=current.url;
+          video.playbackRate=Number($('speed').value);
+          if(s.time)video.currentTime=s.time;
+        }
+        cover(s.cover);resetView();
+      }
+      status('摄像头已关闭','ok');
     }
-    cover(s.cover);enable();draw(true);updateClock();transport();
+    if(error&&!leaving)status(error,'error');
+    enable();updateClock();transport();
   }
 }
-async function sendFrame(s){
-  if(s!==session||s.closing)return;
+$('runBtn').onclick=async()=>{
+  if(!current||request||session)return;
+  const s=newSession('video');
   try{
-    if(!video.videoWidth || video.readyState<2)return;
-    const scale=Math.min(1,960/video.videoWidth);
-    capture.width=Math.round(video.videoWidth*scale);
-    capture.height=Math.round(video.videoHeight*scale);
-    capture.getContext('2d').drawImage(video,0,0,capture.width,capture.height);
-    const blob=await new Promise(resolve=>capture.toBlob(resolve,'image/jpeg',.72));
-    if(s.closing)return;
-    s.pending=api('/api/live/frame',{method:'POST',body:blob,signal:s.controller.signal});
-    const data=await s.pending;
-    if(s!==session||s.closing)return;
-    result=data;
-    renderFeedback();draw(true);
-    const p=data.current.find(row=>row.id===selected)||data.current[0];
-    status('已识别 '+data.frames+' 帧 · '+(p?p.id+' 号 '+p.action+' '+p.pose_score+' 分':'等待人物入镜'),'ok');
-  }catch(e){if(s===session&&!s.closing)status('实时分析中断，'+e.message,'error')}
-  finally{if(s===session&&!s.closing) s.timer=setTimeout(()=>sendFrame(s),80)}
-}
+    status('正在启动实时推理…','busy');
+    if(video.ended)video.currentTime=0;
+    const opening=openSession(s);
+    await Promise.all([opening,video.play()]);
+  }catch(e){if(!s.closing)stopSession(s,false,e.message)}
+};
+$('stopAnalysis').onclick=()=>stopSession(session);
 async function startCamera(){
-  const s=session={controller:new AbortController(),cover:usingCover,muted:video.muted,action,result,selected,scores:!$('feedback').hidden};
-  enable();$('camBtn').innerHTML=icon('stop')+'关闭摄像头';$('camBtn').classList.add('on');
+  const s=newSession('camera');
+  $('camBtn').innerHTML=icon('stop')+'关闭摄像头';$('camBtn').classList.add('on');
   status('正在打开摄像头…','busy');
   try{
     const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720}},audio:false});
-    if(session!==s||s.closing){stream.getTracks().forEach(t=>t.stop());return}
-    s.stream=stream;s.time=video.currentTime;s.pinnedStep=pinnedStep;
-    stream.getVideoTracks()[0].onended=()=>{if(session===s)stopCamera()};
+    if(s!==session||s.closing){stream.getTracks().forEach(t=>t.stop());return}
+    s.stream=stream;s.time=video.currentTime;
+    stream.getVideoTracks()[0].onended=()=>stopSession(s);
     video.pause();video.removeAttribute('src');video.muted=true;
-    video.srcObject=stream;result=null;selected=null;
-    cover(false);draw(true);$('transport').hidden=true;
-    clearFeedback('准备实时识别，请全身入镜。');viewScores(true);
+    video.srcObject=stream;
+    cover(false);resetView('准备实时识别，请全身入镜。');
+    $('transport').hidden=true;
     await video.play();
-    if(s.closing)return;
-    s.started=true;
-    s.pending=api('/api/live/start',{method:'POST',signal:s.controller.signal});
-    await s.pending;
-    if(s.closing)return;
-    $('status').setAttribute('aria-live','off');
-    $('badge').hidden=false;$('badge').textContent='实时分析中';
-    sendFrame(s);
+    if(!s.closing)await openSession(s);
   }catch(e){
-    if(s.closing)return;
-    await stopCamera();
-    status(s.started?e.message:'摄像头不可用，请检查设备、权限和占用情况。','error');
+    if(!s.closing)stopSession(s,false,s.stream?e.message:'摄像头不可用，请检查设备、权限和占用情况。');
   }
 }
-$('camBtn').onclick=()=>session?stopCamera():startCamera();
-window.addEventListener('pagehide',()=>{request?.abort();video.pause();stopCamera(true)});
+$('camBtn').onclick=()=>session?stopSession(session):startCamera();
+window.addEventListener('pagehide',()=>{request?.abort();video.pause();stopSession(session,true)});
 enable();
 api('/api/meta').then(data=>{
   meta=data;
   teacher=data.videos.find(v=>v.id==='sample:教学视频.mp4');
   connected();
-  $('model').textContent=$('engine').textContent=data.algorithm.pose+' · '+data.model+' · '+data.device.toUpperCase();
+  $('model').textContent=$('engine').textContent=data.algorithm.pose+' + '+data.algorithm.reid+' + '+data.algorithm.subjects+' · '+data.device.toUpperCase();
   options($('videoSelect'),data.videos);
   $('seqList').innerHTML=data.standards.map((std,i)=>`<button class="seq-item" data-action="${std.id}" title="${std.summary}">
     <small>${pad(i+1)}</small>${figure(i)}<b>${std.name}</b><time>${clock(std.teach_time)}</time>${icon('play')}</button>`).join('');

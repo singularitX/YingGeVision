@@ -1,13 +1,16 @@
-// 在项目目录执行，需 Edge 和 Playwright。camera 使用物理镜头，upload 会保存一份示例。
+// 在项目目录执行，需 Playwright。设置 YINGGE_FAKE_CAMERA=1 使用模拟镜头，upload 会保存一份示例。
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
-const base='http://127.0.0.1:7865';
+const base=process.env.YINGGE_URL||'http://127.0.0.1:7865';
 const out='docs/验收/',shots=out+'截图/';
 const errors=[];
+fs.mkdirSync(shots,{recursive:true});
 async function main(){
-  const browser=await chromium.launch({channel:'msedge',headless:true});
-  console.log('Edge',browser.version());
+  const channel=process.env.YINGGE_BROWSER||'msedge';
+  const args=process.env.YINGGE_FAKE_CAMERA==='1'?['--use-fake-device-for-media-stream']:[];
+  const browser=await chromium.launch({channel,headless:true,args});
+  console.log(channel,browser.version());
   const page=await browser.newPage({viewport:{width:1440,height:960},acceptDownloads:true});
   const $=sel=>page.locator(sel), click=sel=>$(sel).click(), wait=sel=>$(sel).first().waitFor();
   const shot=async name=>{
@@ -29,22 +32,65 @@ async function main(){
   async function mediaReady(id){
     await page.waitForFunction(id=>document.getElementById(id).currentTime>.1,id,{timeout:100000});
   }
-  async function analyze(force=false){
-    const res=page.waitForResponse(r=>r.url().endsWith('/api/analyze'));
-    await click(force?'#forceBtn':'#runBtn');
-    const response=await res;
-    const {cached,job_id}=await response.json();
-    if(force)assert.equal(cached,false);
-    await page.waitForFunction(()=>!document.getElementById('runBtn').disabled,null,{timeout:150000});
-    console.log('分析',await $('#status').textContent(),cached?'cache':job_id);
-    if(!cached){
-      const data=await (await page.request.get(base+'/api/job/'+job_id)).json();
-      assert.equal(data.status,'done',data.error);
-      console.log(data.result.video,data.result.frames.length,'frames',data.result.people.length,'people');
-      assert.ok(data.result.frames.some(f=>f.people.length));
-    }
-    assert.match(await $('#status').textContent(),/分析完成/);
-    return cached;
+  const frameURL='/api/live/frame';
+  const sent=[];
+  page.on('request',r=>{
+    if(r.url().includes('/api/analyze')||r.url().includes('/api/job/'))errors.push(r.url());
+    if(r.url().endsWith(frameURL))sent.push(r.headers());
+  });
+  async function analyze(){
+    const ready=page.waitForResponse(r=>r.url().endsWith(frameURL));
+    await click('#runBtn');
+    const first=await (await ready).json();
+    assert.equal(first.frames,1);
+    assert.equal(sent.at(-1)['content-type'],'image/jpeg');
+    await page.waitForFunction(()=>/ · ([4-9]|[1-9][0-9]+) 帧/.test(document.getElementById('status').textContent));
+    await click('#playBtn');
+    await page.waitForFunction(()=>document.getElementById('video').paused);
+    await page.waitForTimeout(450);
+    assert.ok(await $('#stopAnalysis').isVisible());
+    console.log('推理',await $('#status').innerText());
+    return sent.at(-1)['x-session-id'];
+  }
+  async function stop(){
+    const stop=page.waitForResponse(r=>r.url().endsWith('/api/live/stop'));
+    await click('#stopAnalysis');
+    const data=await (await stop).json();
+    await page.waitForFunction(()=>!document.getElementById('runBtn').disabled);
+    assert.match(await $('#status').textContent(),/推理结束/);
+    return data;
+  }
+  async function seekFrame(time){
+    const frame=page.waitForResponse(r=>r.url().endsWith(frameURL)&&r.request().headers()['x-seek']==='1');
+    await $('#video').evaluate((v,t)=>v.currentTime=t,time);
+    const data=await (await frame).json();
+    assert.ok(Math.abs(data.t-time)<.1);
+    await page.waitForTimeout(240);
+    return data;
+  }
+  async function preview(){
+    await home();
+    await page.selectOption('#videoSelect','sample:教学视频.mp4');
+    const first=await analyze();
+    assert.deepEqual(await $('#peopleList button').allTextContents(),['真人 01']);
+    const n=sent.length;
+    await page.waitForTimeout(600);
+    assert.equal(sent.length,n,'暂停不应继续送帧');
+    await seekFrame(15);
+    assert.equal(sent.length,n+1);
+    await seekFrame(0);
+    assert.equal(sent.length,n+2);
+    await click('#playBtn');
+    await mediaReady('video');
+    await page.waitForResponse(r=>r.url().endsWith(frameURL));
+    const done=await stop();
+    assert.ok(done.frames>4);
+    const after=sent.length;
+    await page.waitForTimeout(400);
+    assert.equal(sent.length,after);
+    assert.notEqual(first,await analyze());
+    await stop();
+    console.log('live frames only, pause, seek, stop and restart OK');
   }
   async function download(button,name){
     const got=page.waitForEvent('download');await click(button);
@@ -101,21 +147,59 @@ async function main(){
     await page.selectOption('#roleSelect','role_likui');await wait('#rolePhoto[src*="likui"]');
     await click('details summary');assert.ok((await $('#story').innerText()).length>10);
     await page.selectOption('#videoSelect','sample:3.mp4');await analyze();
-    for(const [id,name] of [[2,'胸前击槌'],[6,'收势并立']]){
-      await click('#peopleList [data-id="'+id+'"]');
-      assert.equal(await $('#actionName').textContent(),name);
+    const group=await seekFrame(0);
+    const visible=await $('#peopleList button').count();
+    assert.equal(visible,group.people.length);
+    assert.ok(visible>=4,'远处的人物不应当被当成影子');
+    if(await $('#historyBtn').isVisible()){
+      await click('#historyBtn');
+      assert.equal(await $('#peopleList button').count(),group.summary.length);
+      await click('#historyBtn');
+      assert.equal(await $('#peopleList button').count(),visible);
     }
+    for(const p of group.people.filter(p=>p.action_id!=='other').slice(0,2)){
+      await click('#peopleList [data-id="'+p.id+'"]');
+      assert.equal(await $('#actionName').textContent(),p.action);
+    }
+    const ink=()=>$('#overlay').evaluate(c=>{
+      const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+      let n=0;for(let i=3;i<data.length;i+=4)if(data[i])n++;
+      return n;
+    });
+    await click('#multiPick');
+    const one=await ink();
+    await $('#peopleList button[aria-pressed=false]').first().click();
+    assert.equal(await $('#peopleList button[aria-pressed=true]').count(),2);
+    const two=await ink();
+    await shot('多选骨架');
+    await click('#showAll');
+    const all=await ink();
+    assert.ok(one>0&&two>one&&all>two,[one,two,all].join(' '));
+    assert.equal(await $('#peopleList button').count(),visible);
+    await shot('全部骨架');
+    assert.ok(await $('#peopleList button').count()>=2);
+    assert.equal(await $('#peopleList [data-kind="robot"]').count(),0);
     await $('#peopleList button').first().click();
     const next=$('#peopleList button').nth(1);
     const person=await next.getAttribute('data-id');await next.click();
     assert.equal(await $('#peopleList [aria-pressed=true]').getAttribute('data-id'),person);
-    assert.ok((await $('.scoreHead').textContent()).includes(person+' 号'));
-    assert.equal(await $('.meter').count(),5);assert.ok(await $('#scoreDetail li').count());
+    assert.ok((await $('.scoreHead').textContent()).includes(await next.textContent()));
+    await page.selectOption('#kindChoice','robot');
+    assert.match(await $('.scoreHead').textContent(),/机器人 M/);
+    await page.selectOption('#kindChoice','auto');
+    assert.match(await $('.scoreHead').textContent(),/真人/);
+    assert.ok(await $('#scoreDetail li').count());
+    const scored=group.summary.find(row=>row.score!=null);
+    assert.ok(scored);
+    if(!await $('#peopleList [data-id="'+scored.id+'"]').count())await click('#historyBtn');
+    await click('#peopleList [data-id="'+scored.id+'"]');
+    assert.equal(await $('.meter').count(),5);
     await $('#peopleList button').first().click();
     await click('#playBtn');await mediaReady('video');await click('#playBtn');
     await shot('竖屏骨架');
     const pixels=()=>$('#overlay').evaluate(el=>el.getContext('2d').getImageData(0,0,el.width,el.height).data.some(v=>v>0));
     assert.ok(await pixels());await click('#boneBtn');assert.ok(!await pixels());await click('#boneBtn');
+    await stop();
     await page.selectOption('#videoSelect','sample:1.mp4');await analyze();
     await click('#playBtn');await mediaReady('video');await click('#playBtn');
     await shot('多人反馈');
@@ -125,6 +209,7 @@ async function main(){
     await click('#sound');assert.ok(await $('#volume').isVisible());
     await click('#sound');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360);
+    await stop();
     await page.emulateMedia({reducedMotion:'reduce'});
     await click('#steps');
     assert.equal(await page.evaluate(()=>document.getAnimations().length),0);
@@ -137,13 +222,13 @@ async function main(){
     await page.waitForFunction(()=>document.querySelector('#videoSelect').value.startsWith('upload:'));
     console.log('import',await $('#videoSelect').inputValue());
     await click('#playBtn');await mediaReady('video');await click('#playBtn');
-    assert.equal(await analyze(),false);await analyze(true);assert.equal(await analyze(),true);
+    await analyze();await stop();
   }
 
   async function camera(){
     await page.context().grantPermissions(['camera'],{origin:base});
     await home();await page.selectOption('#videoSelect','sample:3.mp4');await analyze();
-    const id=await $('#peopleList [aria-pressed=true]').getAttribute('data-id');
+    await stop();
     const frames=[];
     page.on('response',async r=>{
       if(r.url().endsWith('/api/live/frame')){
@@ -152,7 +237,7 @@ async function main(){
       }
     });
     await click('#camBtn');
-    await page.waitForFunction(()=>/已识别|不可用|中断/.test(document.querySelector('#status').innerText),null,{timeout:18000});
+    await page.waitForFunction(()=>/实时推理 · [1-9]|不可用|中断/.test(document.querySelector('#status').innerText),null,{timeout:18000});
     console.log('Camera status',await $('#status').innerText());
     await page.waitForFunction(()=>!document.getElementById('badge').hidden,null,{timeout:4000});
     const track=await page.evaluateHandle(()=>document.querySelector('video').srcObject.getVideoTracks()[0]);
@@ -161,10 +246,11 @@ async function main(){
     await click('#camBtn');
     assert.equal(await track.evaluate(t=>t.readyState),'ended');
     await page.waitForFunction(()=>!document.getElementById('camBtn').disabled,null,{timeout:5000});
-    assert.equal(await $('#peopleList [aria-pressed=true]').getAttribute('data-id'),id);
+    assert.equal(await $('#peopleList button').count(),0);
+    assert.ok(frames.length>1);
     assert.ok((await $('#video').evaluate(v=>v.currentSrc)).endsWith('3.mp4'));
     assert.equal(await $('#video').evaluate(v=>v.muted),false);
-    await $('#peopleList button').nth(1).click();await analyze();
+    await analyze();await stop();
     await click('nav a[href="/culture"]');await tab('ar');await click('#arCamBtn');
     await page.waitForFunction(()=>!document.querySelector('#arScanBtn').disabled,null,{timeout:12000});
     const arTrack=await page.evaluateHandle(()=>document.querySelector('#arVideo').srcObject.getVideoTracks()[0]);
@@ -220,10 +306,10 @@ async function main(){
   }
   async function cancel(){
     await home();await page.context().grantPermissions([],{origin:base});
-    await page.selectOption('#videoSelect','sample:1.mp4');await analyze();await click('#playBtn');
+    await page.selectOption('#videoSelect','sample:1.mp4');await click('#playBtn');
     await mediaReady('video');await click('#camBtn');
     await page.waitForFunction(()=>document.getElementById('status').innerText.includes('不可用'));
-    const frame=()=>$('#overlay').evaluate(c=>c.toDataURL());
+    const frame=()=>$('#video').evaluate(v=>v.currentTime);
     const first=await frame();await page.waitForTimeout(650);
     assert.ok(first!==await frame(),'denied camera should not freeze pose playback');
     await click('nav a[href="/culture"]');await tab('human');
@@ -240,7 +326,7 @@ async function main(){
     console.log('denied camera & late speech cancellation OK');
   }
   try{
-    for(const key of process.argv.slice(2))await ({layout,lesson,upload,camera,culture,cancel})[key]();
+    for(const key of process.argv.slice(2))await ({layout,lesson,preview,upload,camera,culture,cancel})[key]();
   }finally{await browser.close();console.log('errors',errors)}
   assert.deepEqual(errors,[]);
 }

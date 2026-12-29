@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 import socket
 import threading
@@ -21,38 +20,32 @@ from culture_engine import answer_question, culture_bundle, explain_script, scan
 from culture_kb import NODE_BY_ID, action_culture
 from digital_human import CACHE as HUMAN_CACHE
 from digital_human import speak as human_speak
-from pose_engine import PoseAnalyzer, SimpleTracker
+from pose_engine import PoseAnalyzer, PracticeScores
+from person_reid import PersonTracker, WEIGHTS
 from standard_actions import STANDARD_SEQUENCE
 
 ROOT = Path(__file__).resolve().parent
 MEDIA = ROOT / "media"
 UPLOADS = ROOT / "uploads"
-CACHE = ROOT / "cache"
-for folder in (MEDIA, UPLOADS, CACHE):
+for folder in (MEDIA, UPLOADS):
     folder.mkdir(exist_ok=True)
 
 app = Flask(__name__, static_folder=str(ROOT / "static"), static_url_path="/static")
 analyzer = None
 analyzer_lock = threading.Lock()
-jobs = {}
-jobs_lock = threading.Lock()
 prefer_video = {".mp4", ".webm", ".mov", ".avi"}
 video_formats = prefer_video | {".m4v", ".mkv", ".wmv", ".mpeg", ".mpg", ".3gp", ".ts", ".ogv", ".flv"}
 live_lock = threading.Lock()
-live_state = {
-    "active": False,
-    "tracker": None,
-    "hist": None,
-    "started": 0.0,
-    "frames": 0,
-}
+live_sessions = {}
 
 
 def get_analyzer():
     global analyzer
     with analyzer_lock:
         if analyzer is None:
-            analyzer = PoseAnalyzer()
+            engine = PoseAnalyzer()
+            engine.warmup()
+            analyzer = engine
         return analyzer
 
 
@@ -70,24 +63,9 @@ def list_videos():
                     "url": f"/files/{kind}/{path.name}",
                     "size": path.stat().st_size,
                 })
-    order = {"教学视频.mp4": 0, "教学视频2.mp4": 1, "1.mp4": 2, "2.mp4": 3, "3.mp4": 4}
+    order = {"教学视频.mp4": 0, "1.mp4": 1, "2.mp4": 2, "3.mp4": 3}
     items.sort(key=lambda x: (0 if x["kind"] == "sample" else 1, order.get(x["name"], 50), x["name"]))
     return items
-
-
-def resolve_video(video_id: str) -> Path:
-    if ":" not in video_id:
-        raise FileNotFoundError(video_id)
-    kind, name = video_id.split(":", 1)
-    if kind not in {"sample", "upload"} or Path(name).name != name:
-        raise FileNotFoundError(video_id)
-    folder = MEDIA if kind == "sample" else UPLOADS
-    path = (folder / name).resolve()
-    if folder.resolve() not in path.parents and path != folder.resolve():
-        raise FileNotFoundError(video_id)
-    if not path.is_file() or path.suffix.lower() not in video_formats:
-        raise FileNotFoundError(video_id)
-    return path
 
 
 @app.get("/")
@@ -122,13 +100,16 @@ def meta():
         "ok": True,
         "model": Path(engine.model_name).name,
         "device": engine.device,
+        "image_size": engine.image_size,
         "videos": list_videos(),
         "standards": [
             {k: v for k, v in item.items() if k not in ("targets", "weights")}
             for item in STANDARD_SEQUENCE
         ],
         "algorithm": {
-            "pose": "YOLO11-Pose",
+            "pose": "YOLO26L-Pose",
+            "reid": WEIGHTS.name,
+            "subjects": "YOLOE-26s",
             "reason": "可同时检测多人 17 个关节点，适合教学纠错与逐人评分。",
             "videomae": "VideoMAE 只能提取整段视频特征，无法给出关节角度和纠正建议，因此不作为本系统主算法。",
         },
@@ -150,148 +131,96 @@ def upload():
 
 
 @app.post("/api/analyze")
-def analyze():
-    data = request.get_json(force=True, silent=True) or {}
-    video_id = data.get("video_id")
-    try:
-        sample_fps = float(data.get("sample_fps") or 6)
-        if not math.isfinite(sample_fps) or sample_fps <= 0:
-            raise ValueError
-    except (TypeError, ValueError):
-        return jsonify({"ok": False, "error": "采样帧率必须是正数"}), 400
-    force = bool(data.get("force"))
-    try:
-        path = resolve_video(video_id)
-    except Exception:
-        return jsonify({"ok": False, "error": "视频不存在"}), 404
-
-    rate = str(int(sample_fps)) if sample_fps.is_integer() else str(sample_fps)
-    cache_key = f"{path.stem}_{rate}_{path.stat().st_mtime_ns}.json"
-    cache_path = CACHE / cache_key
-    if cache_path.exists() and not force:
-        try:
-            result = json.loads(cache_path.read_text(encoding="utf-8"))
-            if (isinstance(result, dict) and result.get("video") == path.name
-                    and result.get("sample_fps") == sample_fps and result.get("frames")
-                    and isinstance(result.get("people"), list)):
-                return jsonify({"ok": True, "cached": True, "job_id": None, "result": result})
-        except (OSError, ValueError):
-            app.logger.warning("无法读取缓存，将重新分析 %s", path.name)
-
-    job_id = uuid.uuid4().hex[:10]
-    info = {"status": "running", "progress": 0.02, "message": "正在加载模型", "result": None, "error": None}
-    with jobs_lock:
-        jobs[job_id] = info
-
-    def worker():
-        try:
-            engine = get_analyzer()
-
-            def cb(p, msg):
-                with jobs_lock:
-                    info.update(progress=float(p), message=msg)
-
-            with analyzer_lock:
-                result = engine.analyze_video(path, sample_fps=sample_fps, progress_cb=cb)
-            if not result["frames"]:
-                raise RuntimeError("没有可分析的画面，请检查视频文件。")
-            temporary = cache_path.with_suffix(f".{job_id}.tmp")
-            temporary.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-            temporary.replace(cache_path)
-            with jobs_lock:
-                info.update(status="done", progress=1.0, message="分析完成", result=result)
-        except Exception as exc:
-            with jobs_lock:
-                info.update(status="error", error=str(exc), message=str(exc))
-        finally:
-            with jobs_lock:
-                info["finished"] = time.monotonic()
-                finished = sorted((v["finished"], k) for k, v in jobs.items() if "finished" in v)
-                for _, key in finished[:-8]:
-                    jobs.pop(key)
-
-    threading.Thread(target=worker, daemon=True).start()
-    return jsonify({"ok": True, "cached": False, "job_id": job_id})
+def retired_batch():
+    # 旧标签页不能再启动批处理，也不能读出旧分析文件。
+    return jsonify(ok=False, error="已改为逐帧实时推理，请刷新页面后点击「开始实时分析」。"), 410
 
 
-def reset_live():
-    live_state["active"] = True
-    live_state["tracker"] = SimpleTracker()
-    live_state["hist"] = {}
-    live_state["started"] = time.time()
-    live_state["frames"] = 0
+class LiveSession:
+    def __init__(self, source):
+        self.source = source
+        self.tracker = PersonTracker()
+        self.scores = PracticeScores()
+        self.frames = 0
+        self.touched = time.monotonic()
+        self.lock = threading.Lock()
+
+
+@app.after_request
+def no_store_live(response):
+    if request.path.startswith("/api/live/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.post("/api/live/start")
 def live_start():
+    source = (request.get_json(silent=True) or {}).get("source", "camera")
+    if source not in ("camera", "video"):
+        return jsonify(ok=False, error="未知的练习来源"), 400
+    session_id = uuid.uuid4().hex
     with live_lock:
-        reset_live()
-    return jsonify({"ok": True})
+        # 正常停止时直接释放。只回收意外断开后长时间未更新的会话。
+        now = time.monotonic()
+        for key, old in list(live_sessions.items()):
+            if now - old.touched > 3600 and not old.lock.locked():
+                live_sessions.pop(key)
+        live_sessions[session_id] = LiveSession(source)
+    return jsonify(ok=True, session_id=session_id)
 
 
 @app.post("/api/live/stop")
 def live_stop():
     with live_lock:
-        live_state["active"] = False
-        hist = live_state.get("hist") or {}
-        duration = max(time.time() - float(live_state.get("started") or time.time()), 0.1)
-        frames_done = live_state.get("frames", 0)
-        live_state["hist"] = live_state["tracker"] = None
-    engine = get_analyzer()
-    people = engine.summarize_live(hist, duration) if hist else []
-    return jsonify({"ok": True, "people": people, "frames": frames_done})
+        state = live_sessions.pop(request.headers.get("X-Session-ID"), None)
+    if state is None:
+        return jsonify(ok=True, people=[], frames=0)
+    with state.lock:
+        return jsonify(ok=True, people=state.scores.summary(state.frames), frames=state.frames)
 
 
 @app.post("/api/live/frame")
 def live_frame():
-    raw = request.get_data()
+    session_id = request.headers.get("X-Session-ID")
+    with live_lock:
+        state = live_sessions.get(session_id)
+    if state is None:
+        return jsonify(ok=False, error="本次练习已结束，请重新开始。"), 409
+    try:
+        stamp = float(request.headers.get("X-Frame-Time", 0))
+        if not math.isfinite(stamp) or stamp < 0:
+            raise ValueError
+    except ValueError:
+        return jsonify(ok=False, error="画面时间无效"), 400
+    raw = request.get_data(cache=False)
     if not raw:
-        return jsonify({"ok": False, "error": "空帧"}), 400
+        return jsonify(ok=False, error="空帧"), 400
     frame = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
     if frame is None:
-        return jsonify({"ok": False, "error": "无法解码画面"}), 400
-
-    with live_lock:
-        if not live_state["active"] or live_state["tracker"] is None:
-            reset_live()
-        tracker = live_state["tracker"]
-        hist = live_state["hist"]
-        started = live_state["started"]
-
-    engine = get_analyzer()
-    with analyzer_lock:
-        people = engine.detect_frame(frame, tracker, min_ratio=0.08)
-
-    now = time.time()
-    t = now - started
-    with live_lock:
-        if not live_state["active"] or live_state["hist"] is not hist:
-            return jsonify({"ok": False, "error": "实时会话已重置"}), 409
+        return jsonify(ok=False, error="无法解码画面"), 400
+    # 同一个页面一次只允许一帧在途。拖动进度条后保留外观，跳过位置和抖动的跨段比较。
+    if not state.lock.acquire(blocking=False):
+        return jsonify(ok=False, error="上一帧尚未完成"), 429
+    try:
+        if request.headers.get("X-Seek") == "1":
+            state.scores.discontinuity()
+            state.tracker.discontinuity()
+        started = time.monotonic()
+        people = get_analyzer().detect_frame(frame, state.tracker, min_ratio=.08 if state.source == "camera" else .07)
+        with live_lock:
+            if live_sessions.get(session_id) is not state:
+                return jsonify(ok=False, error="本次练习已结束。"), 409
         for item in people:
-            hist.setdefault(int(item["id"]), []).append({"t": t, **item})
-        live_state["frames"] += 1
-        frames_done = live_state["frames"]
-        snapshot = {pid: list(rows) for pid, rows in hist.items()}
-
-    summary = engine.summarize_live(snapshot, max(t, 0.1))
-    current = []
-    for item in people:
-        current.append({
-            "id": item["id"],
-            "action": item["action"],
-            "pose_score": item["pose_score"],
-            "tips": item["tips"],
-        })
-    return jsonify({
-        "ok": True,
-        "width": int(frame.shape[1]),
-        "height": int(frame.shape[0]),
-        "t": round(t, 2),
-        "frames": frames_done,
-        "people": people,
-        "summary": summary,
-        "current": current,
-    })
+            state.scores.add(item)
+        state.frames += 1
+        state.touched = time.monotonic()
+        return jsonify(
+            ok=True, width=int(frame.shape[1]), height=int(frame.shape[0]), t=stamp,
+            frames=state.frames, people=people, summary=state.scores.summary(state.frames),
+            inference_ms=round((state.touched-started)*1000, 1),
+        )
+    finally:
+        state.lock.release()
 
 
 @app.get("/api/culture/graph")
@@ -361,19 +290,6 @@ def culture_scan():
         return jsonify({"ok": False, "error": "空帧"}), 400
     frame = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
     return jsonify(scan_card(frame))
-
-
-@app.get("/api/job/<job_id>")
-def job(job_id):
-    with jobs_lock:
-        info = jobs.get(job_id, {}).copy()
-    if not info:
-        return jsonify({"ok": False, "error": "任务不存在"}), 404
-    payload = {k: info[k] for k in ("status", "progress", "message", "error")}
-    if info["status"] == "done":
-        payload["result"] = info["result"]
-    payload["ok"] = True
-    return jsonify(payload)
 
 
 def main():

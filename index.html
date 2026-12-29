@@ -6,9 +6,9 @@
   <title>动作教学 · 英歌舞 AI 教学</title>
   <link rel="icon" href="/static/mask.svg">
   <link rel="stylesheet" href="/static/site.css">
-  <link rel="stylesheet" href="/static/lesson.css">
+  <link rel="stylesheet" href="/static/lesson.css?v=live1">
   <script defer src="/static/common.js"></script>
-  <script defer src="/static/lesson.js"></script>
+  <script defer src="/static/lesson.js?v=live1"></script>
 </head>
 <body>
 <header></header>
@@ -49,9 +49,9 @@
         </div>
       </div>
       <div class="actions">
-        <div class="notice"><span id="status" role="status" class="dot">读取视频中</span><progress id="bar" max="1" value="0" hidden></progress></div>
-        <button id="forceBtn" data-icon="again">重新分析</button>
-        <button id="runBtn" data-icon="scan" class="primary">开始动作分析</button>
+        <div class="notice"><span id="status" role="status" class="dot">准备视频中</span></div>
+        <button id="stopAnalysis" hidden data-icon="stop">停止分析</button>
+        <button id="runBtn" data-icon="scan" class="primary">开始实时分析</button>
       </div>
     </section>
     <aside class="panel reference">
@@ -61,8 +61,22 @@
       </div>
       <div id="seqList" aria-label="定位教学视频"></div>
       <section id="feedback" hidden>
+        <div class="subjectScope">
+          <p class="sub" id="peopleCount" hidden></p>
+          <button id="historyBtn" aria-pressed="false" aria-controls="peopleList" hidden>累计记录</button>
+        </div>
+        <div id="skeletonScope" role="group" aria-label="选择显示骨架的人物" hidden>
+          <span id="scopeLabel">骨架显示</span>
+          <button id="showAll" aria-pressed="true">显示全部</button>
+          <button id="multiPick" aria-pressed="false" title="点击下方编号选择多个目标">多选</button>
+        </div>
         <div id="peopleList" aria-label="评分人物"></div>
         <div id="scoreDetail"></div>
+        <label id="kindControl" hidden>类别校正
+          <select id="kindChoice" aria-label="校正当前目标类别">
+            <option value="auto">自动识别</option><option value="human">真人</option><option value="robot">人形机器人</option>
+          </select>
+        </label>
       </section>
     </aside>
   </div>

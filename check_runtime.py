@@ -37,15 +37,15 @@ def install_ffmpeg():
 
 
 def check_start():
-    required = ["cv2", "flask", "numpy", "torch", "ultralytics", "requests", "edge_tts"]
+    required = ["cv2", "flask", "numpy", "torch", "ultralytics", "requests", "edge_tts", "onnxruntime", "scipy"]
     missing = [m for m in required if not importlib.util.find_spec(m)]
     if missing:
         raise SystemExit("缺少运行依赖 " + "、".join(missing) + "，请双击 安装依赖.bat。")
-    models = [p / name for p in (ROOT / "models", ROOT)
-              for name in ("yolo11n-pose.pt", "yolo11s-pose.pt")]
-    if not any(p.is_file() and p.stat().st_size > 1_000_000 for p in models):
-        raise SystemExit("缺少有效姿态模型，请恢复 models 下的 yolo11n-pose.pt 或 yolo11s-pose.pt。")
-    for name in ("index.html", "culture.html", "app.py", "static/common.js", "static/site.css",
+    pose = ROOT / "models" / "yolo26l-pose.pt"
+    if not pose.is_file() or pose.stat().st_size < 1_000_000:
+        raise SystemExit("缺少有效姿态模型，请恢复 models/yolo26l-pose.pt。")
+    for name in ("models/yoloe-26s-seg.pt", "models/person-robot.npy", "models/rtmpose-t-body7.onnx",
+                 "subject_detection.py", "models/yolo26n-reid.onnx", "person_reid.py", "index.html", "culture.html", "app.py", "static/common.js", "static/site.css",
                  "static/lesson.js", "static/lesson.css", "static/culture.js", "static/culture.css"):
         if not (ROOT / name).is_file():
             raise SystemExit("缺少网站文件 " + name + "，请从备份恢复。")
