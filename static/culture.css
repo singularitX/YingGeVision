@@ -76,6 +76,9 @@ figcaption{background:#191818;color:#f5d392;width:100%;text-align:center;padding
 #qaAnswer small,#qaAnswer a{display:block;margin:6px 0;line-height:1.6}
 #qaAnswer a{font-size:13px;color:var(--bronze);text-decoration:underline;text-underline-offset:3px}
 #qaAnswer p{white-space:pre-wrap}
+#qaAnswer .writing:after{content:"";display:inline-block;width:3px;height:1em;margin-left:3px;background:var(--red);vertical-align:-.1em}
+#qaStop{color:var(--deep);background:var(--blush);border-color:var(--red)}
+#qaAnswer .qa-source{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
 #related{justify-content:start;margin-top:12px}
 .qa-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line)}
 #qaInput{flex:1;resize:none;padding:9px 12px;line-height:24px}

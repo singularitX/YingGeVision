@@ -112,8 +112,8 @@
         <p id="qaStatus" role="status">正在检查问答服务…</p>
         <div id="qaWelcome">
           <img src="/static/mask.svg" alt="" width="54" height="54">
-          <h3>你想了解英歌舞的哪一面？</h3>
-          <p>直接提问，或选一个话题开始聊。</p>
+          <h3>今天想聊些什么？</h3>
+          <p id="qaHint">聊聊英歌舞，也可以问其他问题。</p>
           <div class="row">
             <button>什么是槌花？</button>
             <button>谁在领舞？</button>
@@ -128,6 +128,7 @@
         <textarea id="qaInput" rows="1" maxlength="500" aria-label="输入问题" placeholder="输入问题，按回车发送"
           aria-description="最多 500 字，按 Shift 加回车换行，按回车发送。"></textarea>
         <button class="primary" id="qaBtn" type="submit" data-icon="qa">发送</button>
+        <button id="qaStop" type="button" data-icon="stop" aria-label="停止生成" hidden>停止</button>
       </form>
     </div>
     <div class="panel questions">

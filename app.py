@@ -14,7 +14,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.serving import make_server
 
 import deepseek_qa
@@ -273,6 +273,13 @@ def culture_ask():
                    or not 1 <= len(turn[k]) <= size
                    for turn in history for k, size in (("question", 500), ("answer", 1500)))):
         return jsonify(ok=False, error="对话记录无效，请清空后重试。"), 400
+    stream = data.get("stream", False)
+    if not isinstance(stream, bool):
+        return jsonify(ok=False, error="流式选项无效。"), 400
+    if stream:
+        return Response(deepseek_qa.stream_answer(question.strip(), history, offline),
+                        mimetype="application/x-ndjson",
+                        headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
     return jsonify(deepseek_qa.ask(question.strip(), history, offline)), {"Cache-Control": "no-store"}
 
 

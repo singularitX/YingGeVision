@@ -215,6 +215,7 @@ let question, qaPage=0, qaHistory=[], statusRequest;
 async function updateQaStatus(){
   statusRequest?.abort();
   const status=$('qaStatus');
+  $('qaHint').textContent=qaMode.value==='local'?'在本地资料中查找英歌舞知识。':'聊聊英歌舞，也可以问其他问题。';
   if(qaMode.value==='local'){
     status.textContent='仅查阅本地资料，问题与对话记录留在本机。';
     return;
@@ -252,6 +253,8 @@ $('qaNext').onclick=()=>{qaPage++;renderQuestions()};
 function setQaBusy(req){
   question=req;
   $('qaBtn').disabled=!!req;
+  $('qaBtn').hidden=!!req;
+  $('qaStop').hidden=!req;
   qaMode.disabled=!!req;
   qaLog.setAttribute('aria-busy',String(!!req));
   document.querySelectorAll('#qaExamples button,#qaWelcome button').forEach(btn=>btn.disabled=!!req);
@@ -267,6 +270,7 @@ function clearQa(){
   $('qaClear').disabled=true;
 }
 $('qaClear').onclick=()=>{clearQa();qaInput.focus()};
+$('qaStop').onclick=()=>{question?.abort();qaInput.focus()};
 qaMode.onchange=()=>{clearQa();updateQaStatus()};
 
 function appendText(parent,tag,text){
@@ -275,10 +279,39 @@ function appendText(parent,tag,text){
   parent.append(el);
   return el;
 }
-function showAnswer(turn,data){
-  appendText(turn,'small',data.mode==='deepseek'?qaModel:'本地资料');
-  appendText(turn,'p',data.answer);
+async function readQa(payload,signal,onText){
+  const response=await fetch('/api/culture/ask',{
+    method:'POST',headers:{'Content-Type':'application/json'},signal,
+    body:JSON.stringify({...payload,stream:true})
+  });
+  if(!response.ok||!response.headers.get('content-type')?.includes('application/x-ndjson')){
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||!data?.ok)throw new Error(data?.error||'本地服务暂时不可用。');
+    return data;
+  }
+  const reader=response.body.getReader(), decoder=new TextDecoder();
+  let pending='';
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      pending+=decoder.decode(value,{stream:!done});
+      const lines=pending.split('\n');
+      pending=done?'':lines.pop();
+      for(const line of lines){
+        if(!line.trim())continue;
+        const event=JSON.parse(line);
+        if(event.done)return event;
+        if(typeof event.delta==='string')onText(event.delta);
+      }
+      if(done)throw new Error('连接中断，请重新发送。');
+    }
+  }finally{
+    reader.releaseLock();
+  }
+}
+function showReferences(turn,data){
   if(data.notice)appendText(turn,'small',data.notice);
+  if(data.sources?.length)appendText(turn,'small','参考资料').className='qa-source';
   for(const source of data.sources||[]){
     let url;
     try{url=new URL(source.url)}catch{continue}
@@ -304,24 +337,45 @@ async function ask(text){
   const turn=document.createElement('article');
   qaLog.insertBefore(turn,$('related'));
   appendText(turn,'h3',text);
-  const waiting=appendText(turn,'small','正在查询…');
+  const label=appendText(turn,'small',offline?'正在查阅本地资料…':'正在准备回答…');
+  const answer=appendText(turn,'p','');
   qaLog.scrollTop=qaLog.scrollHeight;
+  const nearBottom=()=>qaLog.scrollHeight-qaLog.scrollTop-qaLog.clientHeight<48;
   try{
-    const data=await post('/api/culture/ask',{question:text,offline,history:qaHistory},req.signal);
+    const data=await readQa({question:text,offline,history:qaHistory},req.signal,delta=>{
+      if(req!==question||req.signal.aborted)return;
+      const follow=nearBottom();
+      if(!answer.hasChildNodes()){
+        label.textContent=qaModel;
+        answer.classList.add('writing');
+        answer.append(document.createTextNode(''));
+      }
+      answer.firstChild.appendData(delta);
+      if(follow)qaLog.scrollTop=qaLog.scrollHeight;
+    });
     if(req!==question)return;
-    waiting.remove();
-    showAnswer(turn,data);
+    if(req.signal.aborted)throw new DOMException('停止','AbortError');
+    const follow=nearBottom(), streamed=answer.hasChildNodes();
+    label.textContent=data.mode==='deepseek'?qaModel:'本地资料';
+    if(answer.textContent!==data.answer)answer.textContent=data.answer;
+    showReferences(turn,data);
+    if(!streamed)qaLog.scrollTop=turn.offsetTop;
+    else if(follow&&data.notice)qaLog.scrollTop=qaLog.scrollHeight;
+    if(data.interrupted)return;
     // 自动模式下只保留在线轮次，避免恢复联网时转发本地回答。
     if(offline||data.mode==='deepseek'){
       qaHistory.push({question:text,answer:Array.from(data.answer).slice(0,1500).join('')});
       qaHistory=qaHistory.slice(-4);
     }else qaHistory=[];
   }catch(e){
-    if(!req.signal.aborted)waiting.textContent='查询失败，请重试。'+e.message;
+    if(req!==question)return;
+    const message=req.signal.aborted?'已停止生成。':'回答中断，请重新发送。';
+    if(answer.hasChildNodes())appendText(turn,'small',message);
+    else label.textContent=message;
   }finally{
+    answer.classList.remove('writing');
     if(req===question){
       setQaBusy(null);
-      qaLog.scrollTop=turn.offsetTop;
     }
   }
 }
