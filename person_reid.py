@@ -1,6 +1,7 @@
 """练习内的匿名人物重识别。特征只随本次 tracker 存活。"""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import warnings
 
 import cv2
 import numpy as np
@@ -21,11 +22,27 @@ def iou(a, b):
     return w * h / max(area - w * h, 1e-6)
 
 
+def create_onnx_session(weights, opts, device="cpu"):
+    providers = ["CPUExecutionProvider"]
+    if device == "cuda":
+        if "CUDAExecutionProvider" in ort.get_available_providers():
+            # Reuse CUDA/cuDNN DLLs supplied by the installed PyTorch runtime.
+            if hasattr(ort, "preload_dlls"):
+                ort.preload_dlls()
+            providers.insert(0, "CUDAExecutionProvider")
+        else:
+            warnings.warn("ONNX Runtime CUDA provider unavailable; using CPU.", RuntimeWarning)
+    session = ort.InferenceSession(str(weights), opts, providers=providers)
+    if device == "cuda" and "CUDAExecutionProvider" not in session.get_providers() and len(providers) > 1:
+        warnings.warn("ONNX Runtime CUDA provider failed to initialize; using CPU.", RuntimeWarning)
+    return session
+
+
 class AppearanceEncoder:
-    def __init__(self):
+    def __init__(self, device="cpu"):
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 2
-        self.session = ort.InferenceSession(str(WEIGHTS), opts, providers=["CPUExecutionProvider"])
+        self.session = create_onnx_session(WEIGHTS, opts, device)
         self.input = self.session.get_inputs()[0].name
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reid")
 

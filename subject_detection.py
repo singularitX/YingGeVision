@@ -8,7 +8,7 @@ import onnxruntime as ort
 import torch
 from ultralytics import YOLOE
 
-from person_reid import iou
+from person_reid import create_onnx_session, iou
 
 MODELS = Path(__file__).resolve().parent / "models"
 
@@ -25,8 +25,7 @@ class SubjectDetector:
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="subject")
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 2
-        self.pose = ort.InferenceSession(str(MODELS / "rtmpose-t-body7.onnx"), opts,
-                                         providers=["CPUExecutionProvider"])
+        self.pose = create_onnx_session(MODELS / "rtmpose-t-body7.onnx", opts, device)
 
     def start(self, frame):
         return self.worker.submit(self.detect, frame)

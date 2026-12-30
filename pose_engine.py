@@ -217,7 +217,7 @@ class PoseAnalyzer:
         self.image_size = 640 if self.device == "cpu" else 896
         self.model = YOLO(self.model_name)
         self.model.to(self.device)
-        self.reid = AppearanceEncoder()
+        self.reid = AppearanceEncoder(self.device)
         # Metal 同时从两个线程提交模型可能发生命令缓冲区冲突，分类模型放在 CPU 并行。
         self.subjects = SubjectDetector("cpu" if self.device == "mps" else self.device)
         self.frame_lock = threading.Lock()
