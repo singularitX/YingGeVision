@@ -23,15 +23,14 @@ img,canvas,video{display:block;max-width:100%}
 a{color:inherit;text-decoration:none}
 button,input,select,textarea{font:inherit;color:inherit;max-width:100%;min-width:0}
 button,a,select,input[type=range]{touch-action:manipulation;cursor:pointer}
-button,.btn,select,textarea,input[type=search]{border:1px solid var(--line);background:var(--card);border-radius:9px;min-height:44px;padding:8px 16px;font-size:14px;transition:background .2s,color .2s,border-color .2s,box-shadow .2s,transform .2s var(--ease)}
+button,.btn,select,textarea,input[type=search]{border:1px solid var(--line);background:var(--card);border-radius:9px;min-height:44px;padding:8px 16px;font-size:14px;transition:background .2s,color .2s,border-color .2s,box-shadow .2s,transform .22s var(--ease),scale .18s var(--ease)}
 button,.btn,.row,nav,.brand,nav a,.tools,.mast,.intro,.field,.titleline{display:flex;align-items:center;gap:9px}
 button,.btn{justify-content:center;font-weight:500;line-height:1.45}
 button:enabled:hover,.btn:hover,select:hover{color:var(--red);border-color:#d7b5a2;background-color:#fffaf6}
 button[aria-pressed=true]:enabled:hover{background-color:var(--blush)}
-button:enabled:active,.btn:active{transform:scale(.97)}
 button:disabled,select:disabled{opacity:.52;cursor:default}
 button.primary,.primary{color:white;background:var(--red);border-color:transparent;font-weight:600;box-shadow:0 2px 4px #a335161a}
-button.primary:enabled:hover,.primary:hover{background:var(--deep);color:white;border-color:transparent;transform:translateY(-1px)}
+button.primary:enabled:hover,.primary:hover{background:var(--deep);color:white;border-color:transparent}
 button[aria-pressed=true]{background:var(--blush);border-color:#dca592;color:var(--deep);font-weight:600}
 button.busy .icon{animation:spin 1.2s linear infinite}
 :focus-visible{outline:3px solid #be812a;outline-offset:3px}
@@ -50,8 +49,9 @@ header{background:var(--night);color:#fff9ee;border-bottom:2px solid #b58c53}
 nav{align-self:stretch;gap:28px}
 nav a{position:relative;height:100%;color:#dedbd4;font-weight:500;font-size:16px;padding:0 18px;transition:color .2s}
 nav a[aria-current],nav a:hover{color:#f1cd91}
-nav a:after{content:"";position:absolute;inset:auto 0 -2px;height:4px;background:#e44a32;transform:scaleX(0);transition:transform .24s var(--ease)}
-nav a[aria-current]:after,nav a:hover:after{transform:scaleX(1)}
+nav .nav-mark,nav a:not([aria-current]):after{position:absolute;inset:auto 0 -2px;height:4px;background:#e44a32;pointer-events:none}
+nav a:not([aria-current]):after{content:"";transform:scaleX(0);opacity:.5;transition:transform .24s var(--ease)}
+nav a:not([aria-current]):hover:after{transform:scaleX(.55)}
 .tools{justify-self:end;gap:20px;font-size:13px;color:#dedcd6}
 #meta{display:flex;align-items:center;gap:9px}
 #meta:before,.dot:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);flex:none}
@@ -61,6 +61,8 @@ nav a[aria-current]:after,nav a:hover:after{transform:scaleX(1)}
 #guide:hover{color:var(--gold)}
 dialog{color:var(--ink);background:var(--card);max-width:min(520px,92vw);border:none;border-radius:18px;padding:32px}
 dialog[open]{animation:enter .24s var(--ease)}
+.motion-option{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:20px 0 6px;font-weight:600}
+.motion-option select{font-weight:400}
 dialog::backdrop{background:#16141299}
 dialog h3{margin:20px 0 6px;color:var(--red)}
 dialog p{margin-bottom:12px}dialog button{position:absolute;top:14px;right:14px;padding:10px}
@@ -74,7 +76,48 @@ dialog p{margin-bottom:12px}dialog button{position:absolute;top:14px;right:14px;
 .lens{position:relative;overflow:hidden}
 .lens:after{content:"";position:absolute;pointer-events:none;inset:0;background:radial-gradient(circle 150px at var(--x) var(--y),#ffd78436,transparent);opacity:0;transition:opacity .25s}
 .lens:hover:after{opacity:1}
-main{animation:enter .42s var(--ease)}
+main{animation:enter .28s var(--ease)}
+/* 两页共用页头，正文按导航方向交叠，不拦截链接或等待动画结束。 */
+:root[data-motion=full]{
+  --page-shift:clamp(10px,1.7vw,26px);--reveal:to left;--start-edge:0%;--end-edge:100%;
+  &:has(nav a[href="/"][aria-current]){
+    --page-shift:clamp(-26px,-1.7vw,-10px);--reveal:to right;--start-edge:100%;--end-edge:0%;
+  }
+  header{view-transition-name:masthead}
+  nav .nav-mark{view-transition-name:nav-ink}
+  &::view-transition-group(*){animation-duration:420ms;animation-timing-function:cubic-bezier(.35,.05,.2,1)}
+  &::view-transition-old(root){animation:page-out 420ms var(--ease) both}
+  &::view-transition-new(root){
+    animation:page-in 420ms cubic-bezier(.35,.05,.2,1) both;
+    mask-image:linear-gradient(var(--reveal),#000 45%,transparent 55%);
+    mask-size:240% 100%;mask-repeat:no-repeat;
+  }
+  &::view-transition-old(root),&::view-transition-new(root){mix-blend-mode:normal}
+  &::view-transition-old(masthead),&::view-transition-new(masthead){animation-duration:180ms}
+  &::view-transition-old(nav-ink){animation:none;opacity:0}
+  &::view-transition-new(nav-ink){animation:none}
+  button:enabled:active,.btn:active,a.link:active{scale:.965}
+  button:enabled:active,.btn:active{transition-duration:75ms}
+  :is(button,.btn,a.link,nav a)>.icon,.seq-item .figure{
+    transition:translate .21s var(--ease),scale .21s var(--ease);
+  }
+  @media(hover:hover) and (pointer:fine){
+    :is(button:enabled,.btn,a.link,nav a):hover>.icon:not(.i-next){scale:1.1}
+    :is(#nodeList,#qaExamples,.reading) button:hover:enabled .i-next,a.link:hover .i-next{translate:3px 0}
+    .seq-item:hover:enabled .figure{scale:1.08}
+    :is(.sources,.actions,.copy,.narration,.qa-bottom,.picks) button:enabled:hover{
+      transform:translateY(-2px);box-shadow:0 4px 10px #63331a1c;
+    }
+    :is(.sources,.actions,.copy,.narration,.qa-bottom,.picks) button:enabled:active{
+      transform:translateY(0);box-shadow:none;
+    }
+  }
+}
+@keyframes page-in{
+  from{mask-position:var(--start-edge) 0;transform:translateX(var(--page-shift))}
+  to{mask-position:var(--end-edge) 0;transform:none}
+}
+@keyframes page-out{from{transform:none}to{transform:translateX(calc(-.5 * var(--page-shift)))}}
 footer{margin:28px 0;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;font-size:13px;text-align:center}
 footer:before,footer:after{content:"";height:1px;width:48px;background:#ccb792}
 .error{color:var(--deep)}
@@ -98,7 +141,21 @@ footer:before,footer:after{content:"";height:1px;width:48px;background:#ccb792}
   footer{gap:6px}footer:before,footer:after{width:14px}
   button,.btn,select{font-size:14px;padding-inline:12px}select{padding-right:32px}
 }
-@media(prefers-reduced-motion:reduce){
+/* 系统减少动态效果时不位移、不缩放，保留点击明暗反馈与页面交叠。 */
+:root:is([data-motion=soft],[data-motion=off]){
   *,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
-  .lens:after{display:none}button:enabled:active,button.primary:enabled:hover{transform:none}
+  .lens:after{display:none}
+  button:enabled:hover,.btn:hover,#arCards button:enabled:hover,#centerPlay:enabled:hover{transform:none!important}
 }
+::view-transition{pointer-events:none}
+@keyframes page-fade{from{opacity:0}to{opacity:1}}
+:root[data-motion=soft]::view-transition-group(root){animation:none}
+:root[data-motion=soft]::view-transition-old(root){animation:none;mix-blend-mode:normal}
+:root[data-motion=soft]::view-transition-new(root){animation:page-fade .32s ease-in-out both;mix-blend-mode:normal}
+@keyframes soft-enter{from{opacity:.55}to{opacity:1}}
+:root[data-motion=soft] :is(main,main>section,dialog[open]){animation:soft-enter .26s ease-out!important}
+:root[data-motion=soft] :is(button:enabled,.btn,a.link,nav a){transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s,filter .18s!important}
+:root[data-motion=soft] :is(button:enabled,.btn,a.link):hover{filter:brightness(.93)}
+:root[data-motion=soft] :is(button:enabled,.btn,a.link):active{filter:brightness(.76)}
+/* 交叠期间正文不重复入场。不支持跨页过渡的浏览器使用正文入场。 */
+html[data-motion]:active-view-transition :is(main,main>section){animation-duration:0s!important}

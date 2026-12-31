@@ -3,7 +3,9 @@
 .tabs button{font-weight:600;font-size:16px;border:0;background:transparent;min-height:50px}
 .tabs [aria-pressed=true],.tabs [aria-pressed=true]:enabled:hover{color:white;background:var(--red);box-shadow:0 3px 9px #be37201f}
 main>section,.picks{margin-top:20px}
-main>section{animation:enter .3s var(--ease)}
+main>section{animation:section-in .26s var(--ease)}
+@keyframes section-in{from{opacity:.45;transform:translateY(7px)}to{opacity:1;transform:none}}
+.panorama .previous-photo{position:absolute;inset:0;pointer-events:none}
 .picks{margin-bottom:18px;gap:8px}
 .picks button{min-height:40px;padding:6px 17px;border-radius:22px}
 .atlas,.pair,.exhibit{display:grid;gap:22px;grid-template-columns:minmax(280px, .39fr) minmax(0,1fr);align-items:start}

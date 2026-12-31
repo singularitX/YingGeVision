@@ -46,6 +46,7 @@ $('tabs').onclick=e=>{
 window.addEventListener('hashchange',route);
 function renderNode(node){
   const target=$('nodeDetail');
+  const previous=target.querySelector('.previous-photo')||target.querySelector('.panorama img');
   const cat=graph.categories.find(c=>c.id===node.category);
   const related=graph.edges.filter(e=>[e.source,e.target].includes(node.id)).map(e=>{
     const other=nodes.get(e.source===node.id?e.target:e.source);
@@ -60,7 +61,22 @@ function renderNode(node){
     target.querySelector('.panorama img').style.objectPosition='center '+graphBanners[node.id]+'%';
   }
   selectIn($('nodeList'),'button',$('nodeList').querySelector('[data-node="'+node.id+'"]'));
-  flash(target);
+  const image=target.querySelector('.panorama img');
+  if(previous?.naturalWidth&&previous.src!==image.src&&!reduced.matches){
+    // 新图解码前保留上一张；快速切换时不让旧请求覆盖当前条目。
+    // 旧图仍在淡出时再次切换，撤销上一次移除，避免把仍需显示的图移走。
+    feedbackMotion.get(previous)?.cancel();
+    previous.className='previous-photo';
+    previous.alt='';
+    image.after(previous);
+    image.decode().then(()=>{
+      if(!image.isConnected||previous.parentNode!==image.parentNode)return;
+      const fade=feedbackAnimation(previous,[{opacity:1},{opacity:0}],210);
+      if(!fade){previous.remove();return}
+      fade.onfinish=()=>{if(previous.parentNode===image.parentNode)previous.remove()};
+    }).catch(()=>{if(image.isConnected)previous.remove()});
+  }
+  if(previous)flash(target.querySelector('.reading'));
 }
 function filterGraph(cat,id,query=''){
   category=cat;

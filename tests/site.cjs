@@ -146,7 +146,7 @@ async function main(){
     console.log('seek 9/9');
     await page.selectOption('#roleSelect','role_likui');await wait('#rolePhoto[src*="likui"]');
     await click('details summary');assert.ok((await $('#story').innerText()).length>10);
-    await page.selectOption('#videoSelect','sample:3.mp4');await analyze();
+    await page.selectOption('#videoSelect','sample:4.mp4');await analyze();
     const group=await seekFrame(0);
     const visible=await $('#peopleList button').count();
     assert.equal(visible,group.people.length);
@@ -200,7 +200,7 @@ async function main(){
     const pixels=()=>$('#overlay').evaluate(el=>el.getContext('2d').getImageData(0,0,el.width,el.height).data.some(v=>v>0));
     assert.ok(await pixels());await click('#boneBtn');assert.ok(!await pixels());await click('#boneBtn');
     await stop();
-    await page.selectOption('#videoSelect','sample:1.mp4');await analyze();
+    await page.selectOption('#videoSelect','sample:2.mp4');await analyze();
     await click('#playBtn');await mediaReady('video');await click('#playBtn');
     await shot('多人反馈');
     await page.setViewportSize({width:1024,height:768});
@@ -211,14 +211,20 @@ async function main(){
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360);
     await stop();
     await page.emulateMedia({reducedMotion:'reduce'});
+    await click('#guide');await page.selectOption('#motionMode','auto');await page.keyboard.press('Escape');
+    await click('#steps');
+    assert.ok(await page.evaluate(()=>document.getAnimations().every(a=>
+      a.effect.getKeyframes().every(k=>!k.translate&&!k.transform&&!k.scale))),'reduced motion must not move content');
+    await click('#guide');await page.selectOption('#motionMode','off');await page.keyboard.press('Escape');
     await click('#steps');
     assert.equal(await page.evaluate(()=>document.getAnimations().length),0);
+    await click('#guide');await page.selectOption('#motionMode','full');await page.keyboard.press('Escape');
     console.log('switch, role, scoring, bones, motion OK');
   }
   async function upload(){
     await home();
     const chooser=page.waitForEvent('filechooser');await click('#importBtn');
-    await (await chooser).setFiles(path.resolve('media/2.mp4'));
+    await (await chooser).setFiles(path.resolve('media/3.mp4'));
     await page.waitForFunction(()=>document.querySelector('#videoSelect').value.startsWith('upload:'));
     console.log('import',await $('#videoSelect').inputValue());
     await click('#playBtn');await mediaReady('video');await click('#playBtn');
@@ -299,7 +305,7 @@ async function main(){
     await page.setViewportSize({width:1440,height:960});
     await click('#backToLesson');await wait('#transport');await click('#openReview');
     await wait('#reviewBar');await click('#backToLesson');
-    await page.selectOption('#videoSelect','sample:3.mp4');
+    await page.selectOption('#videoSelect','sample:4.mp4');
     assert.ok(await $('#openReview').isHidden()&&await $('#phaseScores').isHidden());
     console.log('recording, phase link, step, slow playback, download, resume and review OK');
   }
@@ -363,7 +369,7 @@ async function main(){
   }
   async function camera(){
     await page.context().grantPermissions(['camera'],{origin:base});
-    await home();await page.selectOption('#videoSelect','sample:3.mp4');await analyze();
+    await home();await page.selectOption('#videoSelect','sample:4.mp4');await analyze();
     await stop();
     const frames=[];
     page.on('response',async r=>{
@@ -385,7 +391,7 @@ async function main(){
     await page.waitForFunction(()=>!document.getElementById('camBtn').disabled,null,{timeout:5000});
     assert.equal(await $('#peopleList button').count(),(await (await stopped).json()).people.length);
     assert.ok(frames.length>1);
-    assert.ok((await $('#video').evaluate(v=>v.currentSrc)).endsWith('3.mp4'));
+    assert.ok((await $('#video').evaluate(v=>v.currentSrc)).endsWith('4.mp4'));
     assert.equal(await $('#video').evaluate(v=>v.muted),false);
     await analyze();await stop();
     await click('nav a[href="/culture"]');await tab('ar');await click('#arCamBtn');
@@ -501,7 +507,7 @@ async function main(){
   }
   async function cancel(){
     await home();await page.context().grantPermissions([],{origin:base});
-    await page.selectOption('#videoSelect','sample:1.mp4');await click('#playBtn');
+    await page.selectOption('#videoSelect','sample:2.mp4');await click('#playBtn');
     await mediaReady('video');await click('#camBtn');
     await page.waitForFunction(()=>document.getElementById('status').innerText.includes('不可用'));
     const frame=()=>$('#video').evaluate(v=>v.currentTime);

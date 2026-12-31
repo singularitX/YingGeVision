@@ -1,5 +1,8 @@
 const $ = id => document.getElementById(id);
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const systemMotion=matchMedia('(prefers-reduced-motion: reduce)');
+const motionKey='yingge.motion';
+const root=document.documentElement;
+const reduced={get matches(){return root.dataset.motion!=='full'}};
 const paths = {
   learn:'M5 3 21 19l-2 2L3 5zM14 7l5-5 3 3-5 5M10 16l-5 5-2-2 5-5M5 7l2-2m10 14 2-2',
   hall:'M2 9q5-1 10-6 5 5 10 6H2Zm3 3v6m5-6v6m4-6v6m5-6v6M2 21h20',
@@ -40,9 +43,56 @@ async function api(url, options={}) {
 function post(url, body, signal) {
   return api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
 }
-function flash(el) {
-  if(!reduced.matches) el.animate([{opacity:.35, transform:'translateY(5px)'}, {opacity:1,transform:'none'}],{duration:260,easing:'ease-out'});
+// 同一元素快速重复操作时只保留最后一次反馈。
+const feedbackMotion=new WeakMap();
+function applyMotion(){
+  const mode=$('motionMode').value;
+  const next=mode==='auto'?(systemMotion.matches?'soft':'full'):mode;
+  if(root.dataset.motion===next)return;
+  const initial=!root.dataset.motion;
+  root.dataset.motion=next;
+  if(initial)return;
+  document.activeViewTransition?.skipTransition();
+  for(const motion of document.getAnimations()){
+    if(motion.id==='ui-feedback')motion.finish();
+  }
 }
+function loadMotion(){
+  let saved;
+  try{saved=localStorage.getItem(motionKey)}catch{}
+  $('motionMode').value=['auto','off'].includes(saved)?saved:'full';
+  applyMotion();
+}
+systemMotion.addEventListener('change',applyMotion);
+window.addEventListener('pageshow',e=>{if(e.persisted)loadMotion()});
+window.addEventListener('storage',e=>{if(e.key===motionKey)loadMotion()});
+window.addEventListener('pagereveal',e=>{
+  if(root.dataset.motion==='off')e.viewTransition?.skipTransition();
+});
+function feedbackAnimation(el,frames,duration){
+  if(root.dataset.motion==='off'||!el.animate)return;
+  feedbackMotion.get(el)?.cancel();
+  const animation=el.animate(frames,{id:'ui-feedback',duration,easing:'cubic-bezier(.2,.75,.28,1)'});
+  feedbackMotion.set(el,animation);
+  return animation;
+}
+function flash(el) {
+  if(reduced.matches)return feedbackAnimation(el,[{opacity:.55},{opacity:1}],240);
+  feedbackAnimation(el,[{opacity:.65,translate:'0 5px'},{opacity:1,translate:'0 0'}],230);
+}
+document.addEventListener('click',event=>{
+  const btn=event.target.closest('button:enabled,.btn:not(:disabled),a.link');
+  if(!btn||btn.getAttribute('aria-disabled')==='true')return;
+  if(reduced.matches){
+    feedbackAnimation(btn,[
+      {filter:'brightness(.76)',boxShadow:'inset 0 0 0 3px #dfb979'},
+      {filter:'brightness(1)',boxShadow:'inset 0 0 0 0 transparent'}
+    ],320);
+    return;
+  }
+  const wide=btn.matches('.seq-item,#nodeList button,#qaExamples button,.switcher button');
+  feedbackAnimation(btn,[{scale:wide?'.975':'.93',filter:'brightness(.85)'},{scale:wide?'1.004':'1.024',filter:'brightness(1)',offset:.62},{scale:'1'}],300);
+},true);
 function options(el,rows) {
   el.replaceChildren(...rows.map(item=>new Option(item.name,item.id)));
 }
@@ -66,6 +116,10 @@ document.querySelector('header').innerHTML=`
 document.body.insertAdjacentHTML('beforeend',`<dialog id="manual" aria-labelledby="manualTitle">
 <form method="dialog"><button data-icon="close" aria-label="关闭指南"></button></form>
 <h2 id="manualTitle">使用指南</h2>
+<label class="motion-option">页面与按钮动效<select id="motionMode">
+<option value="full">完整动效</option><option value="auto">跟随系统</option><option value="off">关闭动效</option>
+</select></label>
+<small>默认使用完整动效。选择「跟随系统」后，系统开启「减少动态效果」时仅保留淡入淡出和明暗反馈。</small>
 <h3>练习与回放</h3><p>点击「开始实时分析」后，系统只识别播放器当前显示的画面。暂停时停止推理，拖动进度条时重新识别目标画面。点击「停止分析」结束本次练习，再次开始会重新编号。普通播放只看视频。</p>
 <p>真人用红色圆标，机器人用蓝色方标。点击编号切换评分。点击「多选」后可勾选多个编号，只显示所选骨架。「显示全部」恢复所有骨架。显示范围不影响推理与评分。离场后可从「累计记录」查看。用「类别校正」修正本次显示与评分，M 表示手动校正。</p>
 <p>点击标准动作可定位教学视频。打开摄像头后请全身入镜。离场后自动显示累计分，关闭摄像头后可在「分析反馈」中查看总结。</p>
@@ -74,6 +128,13 @@ document.body.insertAdjacentHTML('beforeend',`<dialog id="manual" aria-labelledb
 <p>「结束练习」关闭摄像头。录像和评分仅保留在本页。请在开始新练习、切换视频、离开或刷新前逐段下载需要的录像。评分供练习参考。</p>
 <h3>文化展陈</h3><p>从知识图谱进入讲解，或选择角色制作海报。扫描时将识别卡对准镜头，也可直接选卡阅读。数字人讲解支持普通话、潮汕话和英语。点击暂停或拖动进度条可回听，切换页面时自动停止。</p>
 <small id="engine"></small></dialog>`);
+document.querySelector('nav a[aria-current]').insertAdjacentHTML('beforeend','<span class="nav-mark" aria-hidden="true"></span>');
+loadMotion();
+$('motionMode').onchange=()=>{
+  const value=$('motionMode').value;
+  applyMotion();
+  try{localStorage.setItem(motionKey,value)}catch{}
+};
 decorate();
 $('guide').onclick=()=>$('manual').showModal();
 function connected(message='本地服务已连接') {

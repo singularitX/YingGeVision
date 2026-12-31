@@ -35,13 +35,13 @@ class SubjectTests(unittest.TestCase):
         cls.a = sample('教学视频.mp4', 15)
         cls.turn = sample('教学视频.mp4', 19)
         # 从练习视频开头取中间的舞者，裁掉周围的观众。
-        stream = cv2.VideoCapture(str(ROOT / 'media/3.mp4'))
+        stream = cv2.VideoCapture(str(ROOT / 'media/4.mp4'))
         cls.b = []
         try:
             for _ in range(9):
                 ok, frame = stream.read()
                 if not ok:
-                    raise RuntimeError('3.mp4')
+                    raise RuntimeError('4.mp4')
                 dancer = cv2.resize(frame[380:755, 245:415], (244, 540))
                 cls.b.append(cv2.copyMakeBorder(dancer, 0, 0, 118, 118, cv2.BORDER_CONSTANT))
         finally:
